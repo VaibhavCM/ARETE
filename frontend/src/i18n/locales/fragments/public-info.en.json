@@ -1,0 +1,165 @@
+{
+  "info": {
+    "features": {
+      "title": "Features",
+      "subtitle": "Everything in ARETE is built around one loop: assess, analyze, recommend, and practice again — so every study session moves you forward.",
+      "items": {
+        "aiQuizGeneration": {
+          "title": "AI-Powered Quiz Generation",
+          "description": "Generate fresh quiz questions on demand for any subject and topic, instead of repeating the same fixed question bank."
+        },
+        "difficultyLevels": {
+          "title": "Three Difficulty Levels",
+          "description": "Choose Beginner, Intermediate, or Advanced questions. ARETE recommends your next difficulty based on your previous scores."
+        },
+        "personalizedResources": {
+          "title": "Personalized Learning Resources",
+          "description": "Get explanations, solved examples, formulas, and practice exercises generated for the exact concepts you struggle with."
+        },
+        "weakTopics": {
+          "title": "Weak-Topic Identification",
+          "description": "Every attempt is analyzed topic-by-topic, so weak concepts are flagged early — before they hurt your final results."
+        },
+        "documentLearning": {
+          "title": "Document-Based Learning",
+          "description": "Upload PDFs, DOCX files, or images of your study material and turn them into summaries and practice quizzes."
+        },
+        "performanceTracking": {
+          "title": "Student Performance Tracking",
+          "description": "Total quizzes, questions attempted, average score, streaks, and subject-wise trends — all computed from your real attempts."
+        },
+        "progressIndicators": {
+          "title": "Circular Progress Indicators",
+          "description": "Topic coverage, overall progress, and subject progress at a glance, with precise percentages centered in every ring."
+        },
+        "recommendations": {
+          "title": "AI Learning Recommendations",
+          "description": "Actionable next steps after every quiz: what to review, which difficulty to try next, and how to practice."
+        },
+        "continuousAssessment": {
+          "title": "Continuous Assessment",
+          "description": "Short, frequent quizzes with instant feedback keep knowledge fresh and show improvement over time."
+        }
+      },
+      "ctaTitle": "Ready to study smarter?",
+      "ctaDescription": "Create a free account, take your first quiz in minutes, and see your personalized learning insights.",
+      "getStartedFree": "Get Started Free",
+      "seeHowItWorks": "See How It Works"
+    },
+    "howItWorks": {
+      "subtitle": "Eight simple steps from sign-up to measurable improvement. One complete adaptive learning loop you can repeat every day.",
+      "steps": {
+        "register": {
+          "title": "Register or Log In",
+          "description": "Create your free ARETE account, or log back in to continue exactly where you left off."
+        },
+        "chooseSubject": {
+          "title": "Choose a Subject and Topic",
+          "description": "Browse the subject catalogue, pick a topic you are studying — or upload your own document."
+        },
+        "generateQuiz": {
+          "title": "Generate an AI-Powered Quiz",
+          "description": "Pick Beginner, Intermediate, or Advanced difficulty and how many questions you want. ARETE builds a fresh quiz instantly."
+        },
+        "attendAssessment": {
+          "title": "Attend the Assessment",
+          "description": "Answer each question under light time tracking. Unanswered questions are simply marked incorrect."
+        },
+        "performanceAnalysis": {
+          "title": "Receive Performance Analysis",
+          "description": "Scores are graded server-side and broken down by topic, with a clear explanation of every correct answer."
+        },
+        "identifyWeakTopics": {
+          "title": "Identify Weak Topics",
+          "description": "ARETE flags the concepts where you lost marks most often, so revision time goes exactly where it matters."
+        },
+        "personalizedResources": {
+          "title": "Get Personalized Resources",
+          "description": "Receive targeted explanations, solved examples, and recommended next steps for your weak topics."
+        },
+        "practiceAgain": {
+          "title": "Practice Again and Track Improvement",
+          "description": "Retake quizzes at the right difficulty and watch your average score, streak, and coverage grow on your dashboard."
+        }
+      },
+      "ctaTitle": "Start the loop today",
+      "ctaDescription": "Your first quiz takes only a few minutes — and gives you a personalized map of what to study next.",
+      "createFreeAccount": "Create Free Account"
+    },
+    "about": {
+      "title": "About ARETE",
+      "subtitle": "ARETE is a smart academic assistance system that combines AI-powered assessment with personalized feedback, helping students learn more effectively.",
+      "visionTitle": "Our Vision",
+      "visionDescription": "A world where every student knows exactly what to study next — because technology continuously assesses understanding and adapts practice to the individual learner, not just the class average.",
+      "missionTitle": "Our Mission",
+      "missionDescription": "To give every learner an honest, data-driven picture of their strengths and weak topics, practical AI-generated resources for improvement, and a clear path from first attempt to mastery.",
+      "objectivesTitle": "Main Objectives",
+      "objective1": "Make self-assessment quick, structured, and evidence-based",
+      "objective2": "Identify weak concepts precisely, topic by topic",
+      "objective3": "Recommend the next best study action after every quiz",
+      "objective4": "Turn students’ own documents into practice material",
+      "objective5": "Show honest, measurable progress over time",
+      "adaptiveApproachTitle": "The Adaptive Approach",
+      "adaptiveApproachDescription": "Traditional practice gives the same questions to everyone. ARETE instead runs a continuous loop: you attempt a quiz, the platform grades it server-side and analyzes performance by topic, weak concepts are identified, and personalized resources plus a recommended next difficulty are generated. Your next quiz builds on that result — so practice adapts to you, session after session.",
+      "seeHowItWorks": "See How It Works",
+      "benefitsTitle": "Benefits for Students",
+      "benefits": {
+        "adaptivePractice": {
+          "title": "Adaptive practice",
+          "description": "Quizzes adjust to your level — start at Beginner, build confidence, then graduate to Intermediate and Advanced questions."
+        },
+        "noBlindRevision": {
+          "title": "No blind revision",
+          "description": "Weak-topic detection tells you exactly which concepts cost you marks, so revision time is never wasted."
+        },
+        "learnFromYourMaterial": {
+          "title": "Learn from your material",
+          "description": "Upload class notes, textbooks, or worksheets (PDF, DOCX, images) and generate quizzes directly from them."
+        },
+        "visibleImprovement": {
+          "title": "Visible improvement",
+          "description": "Average scores, streaks, subject trends, and circular progress indicators make growth easy to see."
+        }
+      },
+      "ctaStartLearning": "Start Learning with ARETE"
+    },
+    "contact": {
+      "title": "Contact Us",
+      "subtitle": "Questions about ARETE, your account, or a suggestion? Send us a message and we will get back to you by email.",
+      "nameLabel": "Name",
+      "namePlaceholder": "Your full name",
+      "emailLabel": "Email",
+      "emailPlaceholder": "you@example.com",
+      "subjectLabel": "Subject",
+      "subjectPlaceholder": "What is this about?",
+      "messageLabel": "Message",
+      "messagePlaceholder": "Write your message…",
+      "validation": {
+        "nameRequired": "Name is required",
+        "emailRequired": "Email is required",
+        "emailInvalid": "Please enter a valid email address",
+        "subjectRequired": "Subject is required",
+        "messageRequired": "Message is required",
+        "messageTooShort": "Please write at least 10 characters"
+      },
+      "sending": "Sending…",
+      "sendMessage": "Send Message",
+      "successFallback": "Message sent successfully.",
+      "errorFallback": "Unable to send your message right now. Please try again later.",
+      "replyByEmailTitle": "We reply by email",
+      "replyByEmailDescription": "Messages sent through this form are delivered to the ARETE support inbox. Please use a valid email address so we can reply to you directly.",
+      "lockedOutTitle": "Locked out of your account?",
+      "lockedOutDescription": "Use password reset to regain access immediately — a reset link is emailed to your account address.",
+      "resetPasswordLink": "Reset your password →",
+      "newToAreteTitle": "New to ARETE?",
+      "newToAreteDescription": "Create a free account and take your first adaptive quiz in minutes.",
+      "createAccountLink": "Create an account →"
+    },
+    "unauthorized": {
+      "title": "Access denied",
+      "descriptionWithRole": "Your account ({{role}}) does not have permission to view this page. Administrative pages are restricted to administrator accounts.",
+      "descriptionWithoutRole": "Your account does not have permission to view this page. Administrative pages are restricted to administrator accounts.",
+      "backToMyDashboard": "Back to My Dashboard"
+    }
+  }
+}
