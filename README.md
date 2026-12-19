@@ -1,13 +1,17 @@
 # 🎓 ARETE – AI-Powered Personalized Learning Platform
 
 <p align="center">
-  <img src="docs/images/arete-banner.png" alt="ARETE - Learn Smarter. Grow Better." width="100%" />
+  <img
+    src="https://raw.githubusercontent.com/VaibhavCM/ARETE/main/docs/images/arete-banner.png"
+    alt="ARETE - Learn Smarter. Grow Better."
+    width="100%"
+  />
 </p>
 
 <h3 align="center">Learn Smarter. Grow Better.</h3>
 
 <p align="center">
-  <b>An Intelligent Learning Platform That Adapts to Every Student</b>
+  <strong>An Intelligent Learning Platform That Adapts to Every Student</strong>
 </p>
 
 <p align="center">
