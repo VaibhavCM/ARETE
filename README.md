@@ -53,7 +53,7 @@ The platform helps students:
 
 ARETE focuses not only on helping students score marks but also on encouraging conceptual understanding, critical thinking, and continuous improvement.
 
-### 🎯 Our Mission
+### 🎯 Our Mission to Complete
 
 To make quality education accessible, personalized, multilingual, and effective for every learner, regardless of their location, language, or learning speed.
 
