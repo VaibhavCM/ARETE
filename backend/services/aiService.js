@@ -1772,18 +1772,50 @@ ${JSON.stringify(items)}
 Return JSON only in this exact shape:
 {"results":[{"index":0,"relevant":true,"reason":"short reason"}]}`;
 
+    const parseValidatorResponse = (content) => {
+      let cleaned = String(content || '').trim();
+      cleaned = cleaned.replace(/^\`\`\`json\s*/i, '').replace(/^\`\`\`\s*/i, '').replace(/\s*\`\`\`$/i, '');
+      try {
+        return JSON.parse(cleaned);
+      } catch (e) {
+        const start = cleaned.indexOf('{');
+        const end = cleaned.lastIndexOf('}');
+        if (start >= 0 && end > start) return JSON.parse(cleaned.slice(start, end + 1));
+        throw e;
+      }
+    };
+
     try {
       const response = await this.chatCompletion([
         { role: 'system', content: system },
         { role: 'user', content: user },
       ], {
         temperature: 0,
-        maxTokens: Math.min(2000, 200 + list.length * 80),
+        maxTokens: Math.min(1200, 120 + list.length * 60),
         responseFormat: { type: 'json_object' },
-        timeoutMs: Math.min(45000, Math.max(this.timeout, 20000)),
-        maxRetries: 1,
+        timeoutMs: Math.min(20000, Math.max(this.timeout, 15000)),
+        maxRetries: 0,
       });
-      const parsed = this.parseJSONResponse(response.content);
+      let parsed;
+      try {
+        parsed = parseValidatorResponse(response.content);
+      } catch (parseErr) {
+        // One bounded repair attempt for malformed validator JSON.
+        const repair = await this.chatCompletion([
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+          { role: 'assistant', content: String(response.content || '').slice(0, 2000) },
+          { role: 'user', content: 'Your previous response was not valid JSON. Return valid JSON only in the exact shape {"results":[{"index":0,"relevant":true,"reason":"..."}]}.' },
+        ], {
+          temperature: 0,
+          maxTokens: Math.min(1200, 120 + list.length * 60),
+          responseFormat: { type: 'json_object' },
+          timeoutMs: Math.min(20000, Math.max(this.timeout, 15000)),
+          maxRetries: 0,
+        });
+        parsed = parseValidatorResponse(repair.content);
+      }
+
       const results = Array.isArray(parsed?.results) ? parsed.results : [];
       const byIndex = new Map();
       for (const r of results) {
@@ -1812,11 +1844,10 @@ Return JSON only in this exact shape:
       }
       return { accepted, rejected };
     } catch (err) {
-      console.warn('[AI] Topic relevance validation skipped (validator error):', err.message);
-      // Fail open on validator errors; generation prompt + structural checks still enforce quality.
-      const accepted = list.filter((_, i) => !deterministicReject.has(i));
-      const rejected = list.map((_, i) => i).filter(i => deterministicReject.has(i)).map(index => ({ index, reason: 'Empty question' }));
-      return { accepted, rejected };
+      // Do not silently accept unvalidated questions when the semantic validator
+      // fails repeatedly. Re-throw so generation can retry/fail clearly.
+      console.warn('[AI] Topic relevance validation failed:', err.message);
+      throw makeAiError(`Topic relevance validation failed: ${err.message}`, 'invalid_response');
     }
   }
 

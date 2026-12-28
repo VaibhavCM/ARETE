@@ -58,18 +58,16 @@ describe('topic relevance validation', () => {
     expect(result.rejected[0].index).toBe(1);
   });
 
-  test('fails open when validator call throws', async () => {
+  test('throws when validator fails (does not silently accept unvalidated questions)', async () => {
     aiService.isConfigured = () => true;
     aiService.timeout = 5000;
     aiService.chatCompletion = async () => { throw new Error('timeout'); };
     const questions = [
       { question: 'What is photosynthesis?', options: ['A','B','C','D'], correctAnswer: 'A', topic: 'Photosynthesis' },
     ];
-    const result = await aiService.validateQuestionsTopicRelevance(questions, {
+    await expect(aiService.validateQuestionsTopicRelevance(questions, {
       subject: 'Biology',
       topics: ['Photosynthesis'],
-    });
-    expect(result.accepted).toHaveLength(1);
-    expect(result.rejected).toHaveLength(0);
+    })).rejects.toThrow(/Topic relevance validation failed/i);
   });
 });
