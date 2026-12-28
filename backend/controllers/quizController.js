@@ -133,6 +133,32 @@ const generateQuiz = asyncHandler(async (req, res) => {
     throw err;
   }
 
+  // The catalog includes an "Other Topics / Custom Topic" placeholder entry.
+  // It is a signpost, not a real quiz topic - never send it to the LLM.
+  const isPlaceholderTopicName = (name) => {
+    const n = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    return !n || n === 'custom topic' || n === 'other topics' || n === 'other topic' || n === 'custom';
+  };
+  const realCustomTopics = customTopics.filter((t) => !isPlaceholderTopicName(t));
+  if (topicNames.length > 0 && topicNames.every(isPlaceholderTopicName)) {
+    if (realCustomTopics.length > 0) {
+      topicNames = [...realCustomTopics];
+    } else {
+      const err = new Error('Please enter your actual topic name (for example: Indian Constitution, Photosynthesis, Operating Systems) using Custom Topic mode. "Other Topics" is a category, not a quiz topic.');
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+  // If a real custom topic was provided, prefer it over a generic placeholder
+  // subject label so the LLM and logs see the real topic.
+  if (realCustomTopics.length > 0 && (subjectName === 'Other Topics' || subjectName === 'Custom Topics' || subjectName === 'General')) {
+    if (!subjectId) subjectName = realCustomTopics[0];
+  } else if (subjectName === 'Other Topics' && topicNames.length > 0 && !topicNames.every(isPlaceholderTopicName)) {
+    // Real topic selected under the "Other Topics" catalog subject - use the
+    // actual topic name for generation context/logs, keep catalog subjectId.
+    subjectName = topicNames[0];
+  }
+
   let sourceContent = null;
 
   // If document-based, extract content
@@ -161,7 +187,33 @@ const generateQuiz = asyncHandler(async (req, res) => {
       throw err;
     }
 
-    sourceContent = document.extractedText;
+    // Topic-grounded RAG retrieval: select the document chunks most relevant
+    // to the requested topic(s) instead of dumping the whole document. This
+    // keeps the prompt focused and reduces unrelated/off-topic generation.
+    const documentService = require('../services/documentService');
+    const topicQuery = [
+      ...topicNames,
+      topicDescriptionText,
+      subjectName,
+      instructionsText,
+    ].filter(Boolean).join(' ');
+    const retrieved = documentService.retrieveRelevantChunksWithSources(
+      document.extractedText,
+      topicQuery || subjectName || 'document',
+      { chunkSize: 3000, maxChunks: 6, maxChars: 14000 }
+    );
+    sourceContent = String(retrieved.content || '').trim();
+
+    // If retrieval yielded nothing usable, fall back to a bounded prefix of the
+    // extracted text (better than failing on a document that does have content).
+    if (sourceContent.length < 100) {
+      sourceContent = String(document.extractedText || '').slice(0, 14000).trim();
+    }
+    if (sourceContent.length < 100) {
+      const err = new Error('Document does not have sufficient relevant content for quiz generation on this topic');
+      err.statusCode = 400;
+      throw err;
+    }
   }
 
   // Recent questions so the AI avoids repeating them. Document quizzes are
@@ -194,6 +246,7 @@ const generateQuiz = asyncHandler(async (req, res) => {
   }
   inFlightGenerations.add(generationKey);
   const genStartedAt = Date.now();
+  const requestId = `qg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
   // Generate quiz using AI with automatic failover (primary -> secondary
   // provider). If every configured provider fails — or none is configured —
@@ -228,14 +281,14 @@ const generateQuiz = asyncHandler(async (req, res) => {
     // retryable error instead of silently substituting unrelated questions.
     if (sourceType === 'document') {
       console.warn(
-        `[AI] document-grounded quiz generation unavailable (${aiError.aiCategory || 'unknown'}); failing without generic fallback`
+        `[AI] requestId=${requestId} document-grounded quiz generation unavailable (${aiError.aiCategory || 'unknown'}); failing without generic fallback`
       );
       throw toClientError(aiError, aiService.isConfigured());
     }
     // Every provider failed (or none configured): local fallback clearly
     // labelled as non-AI and aware of recent questions so repeats are avoided.
     console.warn(
-      `[AI] all providers unavailable for quiz generation (${aiError.aiCategory || 'unknown'}); using LOCAL_FALLBACK`
+      `[AI] requestId=${requestId} all providers unavailable for quiz generation (${aiError.aiCategory || 'unknown'}); using LOCAL_FALLBACK`
     );
     const local = localQuizFallback.generate({
       subject: subjectName,
@@ -301,7 +354,7 @@ const generateQuiz = asyncHandler(async (req, res) => {
     metadata: { difficulty, numberOfQuestions, sourceType, subjectName },
   }).catch((e) => console.warn('LearningActivity log failed:', e.message));
 
-  console.info(`[perf] quiz.generate user=${req.user.id} subject=${subjectName} q=${quiz.questions.length} source=${sourceType} ms=${Date.now() - genStartedAt}`);
+  console.info(`[perf] quiz.generate requestId=${requestId} user=${req.user.id} subject=${subjectName} topics="${topicNames.join(', ')}" q=${quiz.questions.length} source=${sourceType} ms=${Date.now() - genStartedAt}`);
 
   res.status(201).json({
     success: true,
@@ -1435,80 +1488,16 @@ const submitQuiz = asyncHandler(async (req, res) => {
     })
   );
 
-  // AI performance analysis enrichment runs AFTER the response (below):
-  // the attempt already carries the deterministic analysis computed from
-  // graded data, so students get their result immediately. When the
-  // provider is reachable, the richer AI analysis replaces it in the
-  // stored attempt; the Result page reads the stored value either way.
-
-  // Any finalized topic scored more than 80% earns a certificate
-  // (one per learner + normalized topic + difficulty, idempotent and
-  // race-safe via the unique compound index). New certificates are
-  // automatically emailed with the PDF attached inside the service
-  // (delivery failures only update emailStatus) and a PDF failure never
-  // fails the submission; the student can retry issuance from the
-  // Certificates page.
-  let certificateInfo = null;
-  let certificatesInfo = [];
-  let certificateError = null;
-  let analysisInfo = null;
-  let analysisError = null;
-
-  // Independent post-submit work: run in parallel to reduce result latency.
-  const [certSettled, analysisSettled] = await Promise.allSettled([
-    (async () => {
-      const results = await certificateService.issueCertificatesForAttempt(req.user, quiz, attempt);
-      return results.map(({ certificate, alreadyEarned }) => ({
-        certificateId: certificate.certificateId,
-        verificationCode: certificate.verificationCode || certificate.certificateId,
-        topicName: certificate.topicName || '',
-        difficulty: certificate.difficulty || certificate.level,
-        level: certificate.level,
-        score: certificate.score,
-        issuedAt: certificate.issuedAt,
-        emailStatus: certificate.emailStatus || 'not_sent',
-        emailSentAt: certificate.emailSentAt || null,
-        learnerNameSnapshot: certificate.learnerNameSnapshot || '',
-        alreadyEarned: Boolean(alreadyEarned),
-      }));
-    })(),
-    performanceAnalysisService.analyzeAttempt(req.user, quiz, attempt),
-  ]);
-
-  if (certSettled.status === 'fulfilled') {
-    certificatesInfo = certSettled.value;
-    certificateInfo = certificatesInfo[0] || null;
-  } else {
-    console.error('Certificate issuance failed after submission:', certSettled.reason?.message || certSettled.reason);
-    certificateError = 'Your certificate could not be generated yet. You can retry from this result page.';
-  }
-  await QuizAttempt.updateOne(
-    { _id: attempt._id },
-    { $set: { certificateIssueError: certificateError || '' } }
-  );
-
-  if (analysisSettled.status === 'fulfilled') {
-    const analysis = analysisSettled.value;
-    analysisInfo = analysis && analysis.toObject ? analysis.toObject() : analysis;
-  } else {
-    console.error('Performance analysis failed after submission:', analysisSettled.reason?.message || analysisSettled.reason);
-    analysisError = 'Personalized recommendations could not be prepared yet. Your result is saved and analysis can be generated from your result page.';
-  }
-
+  // Return the verified deterministic result immediately. Certificate
+  // issuance and deeper AI analysis run in the background so submission
+  // is not blocked by PDF/email/AI work. The Result page fetches the
+  // authoritative attempt/result and can lazily load/generate analysis.
   const certificateSettingsForResponse = await certificateService.getCertificateSettings();
   const certificateEligibilityPercent = certificateService.getConfiguredPassPercent(
     certificateSettingsForResponse,
     quiz.difficulty
   );
-  const certificateStatus = certificateError
-    ? 'server_failure'
-    : certificatesInfo.length > 0
-      ? certificatesInfo.some((item) => !item.alreadyEarned)
-        ? 'issued'
-        : 'already_earned'
-      : summary.pendingCount > 0
-        ? 'pending'
-        : 'not_eligible';
+  const provisionalCertificateStatus = summary.pendingCount > 0 ? 'pending' : 'not_eligible';
 
   console.info(`[perf] quiz.submit user=${req.user.id} quiz=${quiz._id} q=${totalQuestions} pending=${summary.pendingCount} ms=${Date.now() - submitStartedAt}`);
 
@@ -1521,21 +1510,12 @@ const submitQuiz = asyncHandler(async (req, res) => {
       correctAnswers,
       incorrectAnswers,
       percentage,
-      totalMarks: summary.totalMarks,
-      evaluatedMaximumMarks: summary.evaluatedMaximumMarks,
       obtainedMarks: summary.obtainedMarks,
-      correctCount: summary.correctCount,
-      partialCount: summary.partialCount,
-      incorrectCount: summary.incorrectCount,
+      totalMarks: summary.totalMarks,
       pendingCount: summary.pendingCount,
       evaluationStatus: summary.evaluationStatus,
-      evaluationResults: attempt.evaluationResults,
-      questionTypePerformance: summary.questionTypePerformance,
-      timeTaken: attempt.timeTaken,
       normalizedTopics: attempt.normalizedTopics || [],
       passed: Boolean(attempt.passed),
-      // Configured below-cutoff threshold (default 60): the frontend uses
-      // this instead of hardcoding a cutoff to decide remediation display.
       recommendationCutoffPercent: RECOMMENDATION_CUTOFF_PERCENT,
       belowCutoff: summary.pendingCount === 0 && percentage < RECOMMENDATION_CUTOFF_PERCENT,
       documentId: attempt.documentId || null,
@@ -1543,73 +1523,96 @@ const submitQuiz = asyncHandler(async (req, res) => {
       topicResults,
       aiAnalysis: attempt.aiAnalysis,
       completedAt: attempt.completedAt,
-      certificate: certificateInfo,
-      certificates: certificatesInfo,
-      certificateStatus,
+      certificate: null,
+      certificates: [],
+      certificateStatus: provisionalCertificateStatus,
       certificateEligibilityPercent,
-      certificateError,
-      analysis: analysisInfo,
-      analysisError,
+      certificateError: null,
+      analysis: null,
+      analysisError: null,
     },
   });
 
   // Written answers the AI could not evaluate yet are retried in the
   // background (bounded rounds/backoff) until they are really evaluated
-  // and counted in overall performance — never left pending forever.
+  // and counted in overall performance.
   if (summary.pendingCount > 0) {
     schedulePendingResolution(attempt._id);
   }
 
-  // Background AI analysis enrichment (fire-and-forget): never blocks or
-  // fails the submission response. On provider failure the deterministic
-  // analysis saved with the attempt stands — no fabricated data.
-  (async () => {
-    try {
-      if (!aiService.isConfigured()) return;
-      const previousAttempts = await QuizAttempt.find({
-        userId: req.user.id,
-        subjectId: quiz.subjectId,
-      }).sort({ completedAt: -1 }).limit(5);
-      const subjectDoc = quiz.subjectId ? await Subject.findById(quiz.subjectId) : null;
-      const aiAnalysis = await aiService.evaluatePerformance({
-        subject: subjectDoc ? subjectDoc.name : quiz.subjectName || 'Unknown',
-        topic: quiz.topicNames.join(', ') || 'General',
-        score: correctAnswers,
-        percentage,
-        difficulty: quiz.difficulty,
-        language: resolveContentLanguage(quiz.language, req.user?.preferredLanguage),
-        answers: answerDetails,
-        previousAttempts: previousAttempts.map((a) => ({
-          score: a.score,
-          percentage: a.percentage,
-          difficulty: a.difficulty,
-          completedAt: a.completedAt,
-        })),
-      });
-      if (aiAnalysis) {
+  // Background post-submit work (certificate + AI enrichment + analysis).
+  // Runs after response to keep submission fast; failures are logged and
+  // the Result page can retry/generate lazily.
+  setImmediate(() => {
+    (async () => {
+      try {
+        const certResults = await certificateService.issueCertificatesForAttempt(req.user, quiz, attempt);
+        if (!certResults || certResults.length === 0) {
+          await QuizAttempt.updateOne({ _id: attempt._id }, { $set: { certificateIssueError: '' } });
+        }
+      } catch (certErr) {
+        console.error('Background certificate issuance failed:', certErr?.message || certErr);
         await QuizAttempt.updateOne(
           { _id: attempt._id },
-          {
-            aiAnalysis: {
-              performanceSummary: aiAnalysis.performanceSummary || '',
-              strongConcepts: aiAnalysis.strongConcepts || [],
-              weakConcepts: aiAnalysis.weakConcepts || [],
-              incorrectAnswerAnalysis: aiAnalysis.incorrectAnswerAnalysis || [],
-              suggestedStudyMaterials: aiAnalysis.suggestedStudyMaterials || [],
-              recommendedNextDifficulty: aiAnalysis.recommendedNextDifficulty || 'easy',
-              practiceActivities: aiAnalysis.practiceActivities || [],
-              improvementPlan: aiAnalysis.improvementPlan || '',
-            },
-          }
+          { $set: { certificateIssueError: 'Your certificate could not be generated yet. You can retry from this result page.' } }
+        ).catch(() => {});
+      }
+
+      try {
+        await performanceAnalysisService.analyzeAttempt(req.user, quiz, attempt);
+      } catch (analysisErr) {
+        console.warn('Background performance analysis unavailable:', analysisErr?.message || analysisErr);
+      }
+    })().catch((e) => console.warn('Post-submit background task failed:', e?.message || e));
+
+    (async () => {
+      try {
+        if (!aiService.isConfigured()) return;
+        const previousAttempts = await QuizAttempt.find({
+          userId: req.user.id,
+          subjectId: quiz.subjectId,
+        }).sort({ completedAt: -1 }).limit(5).lean();
+        const subjectDoc = quiz.subjectId ? await Subject.findById(quiz.subjectId).select('name').lean() : null;
+        const aiAnalysis = await aiService.evaluatePerformance({
+          subject: subjectDoc ? subjectDoc.name : quiz.subjectName || 'Unknown',
+          topic: quiz.topicNames.join(', ') || 'General',
+          score: correctAnswers,
+          percentage,
+          difficulty: quiz.difficulty,
+          language: resolveContentLanguage(quiz.language, req.user?.preferredLanguage),
+          answers: answerDetails,
+          previousAttempts: previousAttempts.map((a) => ({
+            score: a.score,
+            percentage: a.percentage,
+            difficulty: a.difficulty,
+            completedAt: a.completedAt,
+          })),
+        });
+        if (aiAnalysis) {
+          await QuizAttempt.updateOne(
+            { _id: attempt._id },
+            {
+              aiAnalysis: {
+                performanceSummary: aiAnalysis.performanceSummary || '',
+                strongConcepts: aiAnalysis.strongConcepts || [],
+                weakConcepts: aiAnalysis.weakConcepts || [],
+                incorrectAnswerAnalysis: aiAnalysis.incorrectAnswerAnalysis || [],
+                suggestedStudyMaterials: aiAnalysis.suggestedStudyMaterials || [],
+                recommendedNextDifficulty: aiAnalysis.recommendedNextDifficulty || 'easy',
+                practiceActivities: aiAnalysis.practiceActivities || [],
+                improvementPlan: aiAnalysis.improvementPlan || '',
+              },
+            }
+          );
+        }
+      } catch (aiError) {
+        console.warn(
+          'Background AI analysis enrichment unavailable (deterministic analysis kept):',
+          aiError.message
         );
       }
-    } catch (aiError) {
-      console.warn(
-        'Background AI analysis enrichment unavailable (deterministic analysis kept):',
-        aiError.message
-      );
-    }
-  })();
+    })().catch((e) => console.warn('Background AI enrichment task failed:', e?.message || e));
+  });
 });
 
 // @desc    Get quiz result
