@@ -147,7 +147,7 @@ const quizSchema = new mongoose.Schema(
       required: true,
     },
     // Both practice and level-completion quizzes can qualify a student
-    // for a topic certificate (score more than 80%, one per learner +
+    // for a topic certificate (score >= 80%, one per learner +
     // normalized topic + difficulty — see certificateService).
     quizType: {
       type: String,

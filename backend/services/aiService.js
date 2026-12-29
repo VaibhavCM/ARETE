@@ -26,6 +26,13 @@ const PROVIDER_DEFAULTS = {
 // Centralized provider chain (primary + optional secondary), health
 // tracking and circuit breaker. See services/providerManager.js.
 const providerManager = require('./providerManager');
+let _generationMetrics;
+function generationMetrics() {
+  if (!_generationMetrics) {
+    try { _generationMetrics = require('./generationMetrics'); } catch (_) { _generationMetrics = null; }
+  }
+  return _generationMetrics;
+}
 
 // Forgiving key normalization: users commonly paste keys into .env with
 // surrounding quotes, stray spaces, a trailing comment fragment, or a
@@ -223,7 +230,8 @@ function renderConceptDiagramSvg(spec) {
 
 class AIService {
   constructor() {
-    this.provider = String(process.env.AI_PROVIDER || 'openai').trim().toLowerCase();
+    // AI_PRIMARY_PROVIDER is the preferred knob (prompt/ops); AI_PROVIDER kept for back-compat.
+    this.provider = String(process.env.AI_PRIMARY_PROVIDER || process.env.AI_PROVIDER || 'openai').trim().toLowerCase();
     this.apiKey = normalizeApiKey(process.env.AI_API_KEY || '');
     // Explicit env values always win; provider presets only fill gaps, so
     // switching providers is a pure .env change (key + base URL + model).
@@ -232,13 +240,16 @@ class AIService {
     this.model = process.env.AI_MODEL || defaults.model;
     this.maxTokens = parseInt(process.env.AI_MAX_TOKENS, 10) || 2000;
     this.temperature = parseFloat(process.env.AI_TEMPERATURE) || 0.7;
-    // Configurable per-request timeout (AI_TIMEOUT_MS), clamped to a
-    // sane range; free-tier models can be slow, so 30s default.
-    const configuredTimeout = parseInt(process.env.AI_TIMEOUT_MS, 10);
+    // Configurable per-request timeout. Default 8s to avoid long hangs on
+    // slow/free providers; an overall generation deadline caps total wall-clock time.
+    const configuredTimeout = parseInt(process.env.AI_TIMEOUT_MS || process.env.AI_PROVIDER_TIMEOUT_MS, 10);
     this.timeout = Number.isFinite(configuredTimeout)
-      ? Math.min(120000, Math.max(5000, configuredTimeout))
-      : 30000;
-    this.maxRetries = 2;
+      ? Math.min(120000, Math.max(3000, configuredTimeout))
+      : 8000;
+    const configuredRetries = parseInt(process.env.AI_MAX_RETRIES, 10);
+    this.maxRetries = Number.isFinite(configuredRetries)
+      ? Math.min(2, Math.max(0, configuredRetries))
+      : 1;
   }
 
   // Resolve the effective API key at call time. Sources, in order:
@@ -353,17 +364,33 @@ class AIService {
         console.warn(`[AI] skipping provider "${cfg.name}" (circuit open)`);
         continue;
       }
+      const providerStartedAt = Date.now();
       try {
-        const result = await this.chatCompletionOnProvider(cfg, messages, options);
+        const providerTimeoutEnv = cfg.name === 'openrouter'
+          ? process.env.AI_OPENROUTER_TIMEOUT_MS
+          : cfg.name === 'gemini'
+            ? process.env.AI_GEMINI_TIMEOUT_MS
+            : process.env.AI_PROVIDER_TIMEOUT_MS;
+        const providerTimeoutMs = Math.min(
+          120000,
+          Math.max(3000, parseInt(providerTimeoutEnv, 10) || parseInt(options.timeoutMs, 10) || this.timeout || 8000)
+        );
+        const totalRemainingMs = options.totalDeadlineMs ? Math.max(1000, options.totalDeadlineMs - (Date.now() - (options._requestStartedAt || providerStartedAt))) : undefined;
+        const effectiveTimeoutMs = Math.min(providerTimeoutMs, totalRemainingMs || providerTimeoutMs);
+        const result = await this.chatCompletionOnProvider(cfg, messages, { ...options, timeoutMs: effectiveTimeoutMs });
+        const latencyMs = Date.now() - providerStartedAt;
         providerManager.recordSuccess(cfg.name);
+        const m = generationMetrics(); if (m) m.recordProviderCall({ provider: cfg.name, success: true, latencyMs, fallback: i > 0 });
         if (i > 0) {
-          console.warn(`[AI] request succeeded via fallback provider "${cfg.name}"`);
+          console.warn(`[AI] request succeeded via fallback provider "${cfg.name}" (${latencyMs}ms)`);
         }
-        return { ...result, provider: cfg.name };
+        return { ...result, provider: cfg.name, providerLatencyMs: latencyMs };
       } catch (err) {
+        const latencyMs = Date.now() - providerStartedAt;
         providerManager.recordFailure(cfg.name, err.aiCategory, err.retryAfterSeconds, {
           dailyQuotaExhausted: Boolean(err.dailyQuotaExhausted),
         });
+        const m = generationMetrics(); if (m) m.recordProviderCall({ provider: cfg.name, success: false, latencyMs, errorCategory: err.aiCategory, fallback: i > 0 });
         attempted.push(`${cfg.name}:${err.aiCategory || 'error'}`);
         lastError = err;
         const isLastUsable = chain
@@ -375,7 +402,7 @@ class AIService {
         // records that), but they do fail over to the next one.
         if (isLastUsable) break;
         console.warn(
-          `[AI] provider "${cfg.name}" failed (${err.aiCategory || 'error'}); failing over to next provider`
+          `[AI] provider "${cfg.name}" failed (${err.aiCategory || 'error'}, ${latencyMs}ms); failing over to next provider`
         );
       }
     }
@@ -781,10 +808,17 @@ ${avoidList.length > 0 ? `- Do not repeat or closely paraphrase these previously
     // if generation still fails, throw a meaningful error.
     try {
     let lastParseError;
-    // Free-router models can be slow: generation gets at least 60s per
-    // attempt (vs the 30s default for cosmetic calls) so slow-but-valid
-    // responses are not aborted. Bounded by the 3 rounds below.
-    const generationTimeoutMs = Math.min(120000, Math.max(this.timeout, 60000));
+
+    const totalDeadlineMs = Math.min(
+      120000,
+      Math.max(8000, parseInt(process.env.AI_GENERATION_DEADLINE_MS || process.env.AI_TOTAL_GENERATION_DEADLINE_MS, 10) || 25000)
+    );
+    const generationDeadlineAt = Date.now() + totalDeadlineMs;
+    // Per-provider attempt budget is bounded by configured timeout and remaining deadline.
+    const generationTimeoutMs = Math.min(
+      30000,
+      Math.max(3000, parseInt(process.env.AI_PROVIDER_TIMEOUT_MS || process.env.AI_TIMEOUT_MS, 10) || this.timeout || 8000)
+    );
     const transientProviderCategories = new Set([
       'empty_response',
       'timeout',
@@ -793,7 +827,12 @@ ${avoidList.length > 0 ? `- Do not repeat or closely paraphrase these previously
       'rate_limit',
       'invalid_response',
     ]);
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const remainingMs = generationDeadlineAt - Date.now();
+      if (remainingMs < 3000) {
+        throw makeAiError('AI generation deadline exceeded before a valid quiz could be produced', 'timeout');
+      }
+      const attemptTimeoutMs = Math.min(generationTimeoutMs, Math.max(3000, remainingMs - 500));
       const messages = [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
@@ -801,7 +840,7 @@ ${avoidList.length > 0 ? `- Do not repeat or closely paraphrase these previously
       if (attempt > 0) {
         messages.push({
           role: 'user',
-          content: `Your previous response was invalid: ${lastParseError.message}. Return corrected JSON only, fixing every problem.`,
+          content: `Your previous response was invalid: ${String(lastParseError?.message || 'invalid format').slice(0, 300)}. Return corrected JSON only, fixing every problem.`,
         });
       }
 
@@ -809,34 +848,28 @@ ${avoidList.length > 0 ? `- Do not repeat or closely paraphrase these previously
       try {
         response = await this.chatCompletion(messages, {
           temperature: 0.7,
-          // Scale the token budget with quiz size (floor 3000) so longer
-          // quizzes are not truncated mid-JSON by the token cap.
-          maxTokens: Math.min(6000, Math.max(3000, Number(numberOfQuestions || 10) * 700)),
+          // Scale token budget with quiz size but keep bounded for latency.
+          maxTokens: Math.min(4500, Math.max(1200, Number(numberOfQuestions || 10) * 350)),
           responseFormat: { type: 'json_object' },
-          timeoutMs: generationTimeoutMs,
-          // Fewer internal retries per round: the bounded regeneration
-          // rounds below re-roll the free router to a fresh model, which
-          // is what actually heals empty/aborted first picks.
-          maxRetries: 1,
+          timeoutMs: attemptTimeoutMs,
+          // At most 1 provider retry inside this attempt; overall loop gives one repair/regeneration.
+          maxRetries: Math.min(1, this.maxRetries),
+          totalDeadlineMs: Math.max(1000, generationDeadlineAt - Date.now()),
         });
       } catch (providerError) {
-        // Transient provider failures (empty response, timeout, network,
-        // 5xx, 429) must NOT kill the whole generation: each new call
-        // re-rolls the router to a different model. Consume a
-        // regeneration round and try again (bounded: 3 rounds total).
-        // Permanent errors (bad key, no credits, unknown model) still
-        // fail fast via chatCompletion and propagate here unchanged.
+        // Permanent errors fail fast. Transient provider failures get one bounded regeneration.
         if (!transientProviderCategories.has(providerError.aiCategory)) {
           throw providerError;
         }
         lastParseError = providerError;
         console.warn(
-          `AI quiz generation provider error (attempt ${attempt + 1}, ${providerError.aiCategory}), regenerating: ${providerError.message}`
+          `[AI] quiz generation provider error (attempt ${attempt + 1}, ${providerError.aiCategory}): ${providerError.message}`
         );
-        if (attempt < 2) {
-          await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+        if (attempt < 1 && (generationDeadlineAt - Date.now()) > 3000) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          continue;
         }
-        continue;
+        throw providerError;
       }
 
       try {
@@ -856,14 +889,20 @@ ${avoidList.length > 0 ? `- Do not repeat or closely paraphrase these previously
         );
 
         // Topic-relevance gate: reject off-topic / unrelated questions before
-        // they are saved. On failure, throw so the existing regeneration loop
-        // retries with explicit feedback (bounded attempts).
-        const relevance = await this.validateQuestionsTopicRelevance(parsedResult.questions, {
-          subject,
-          topics: topicList,
-          topicDescription: safeTopicDescription,
-          sourceContent: sourceContent || '',
-        });
+        // they are saved. Semantic validation is bounded by remaining deadline;
+        // provider/timeout failures do not reject an otherwise valid quiz.
+        let relevance = { accepted: parsedResult.questions, rejected: [], skipped: true, skipReason: 'deadline' };
+        const relevanceRemainingMs = generationDeadlineAt - Date.now();
+        if (relevanceRemainingMs >= 4000) {
+          relevance = await this.validateQuestionsTopicRelevance(parsedResult.questions, {
+            subject,
+            topics: topicList,
+            topicDescription: safeTopicDescription,
+            sourceContent: sourceContent || '',
+          });
+        } else {
+          console.warn('[AI] Skipping semantic topic relevance validation due to tight deadline');
+        }
         if (relevance.rejected.length > 0) {
           const details = relevance.rejected
             .slice(0, 5)
@@ -1786,31 +1825,32 @@ Return JSON only in this exact shape:
     };
 
     try {
+      const validationTimeoutMs = Math.min(8000, Math.max(3000, parseInt(process.env.AI_VALIDATION_TIMEOUT_MS, 10) || Math.min(this.timeout || 8000, 8000)));
       const response = await this.chatCompletion([
         { role: 'system', content: system },
         { role: 'user', content: user },
       ], {
         temperature: 0,
-        maxTokens: Math.min(1200, 120 + list.length * 60),
+        maxTokens: Math.min(800, 80 + list.length * 40),
         responseFormat: { type: 'json_object' },
-        timeoutMs: Math.min(20000, Math.max(this.timeout, 15000)),
+        timeoutMs: validationTimeoutMs,
         maxRetries: 0,
       });
       let parsed;
       try {
         parsed = parseValidatorResponse(response.content);
       } catch (parseErr) {
-        // One bounded repair attempt for malformed validator JSON.
+        // Single bounded repair attempt (only if response looked close).
         const repair = await this.chatCompletion([
           { role: 'system', content: system },
           { role: 'user', content: user },
-          { role: 'assistant', content: String(response.content || '').slice(0, 2000) },
-          { role: 'user', content: 'Your previous response was not valid JSON. Return valid JSON only in the exact shape {"results":[{"index":0,"relevant":true,"reason":"..."}]}.' },
+          { role: 'assistant', content: String(response.content || '').slice(0, 1200) },
+          { role: 'user', content: 'Return valid JSON only: {"results":[{"index":0,"relevant":true,"reason":"..."}]}.' },
         ], {
           temperature: 0,
-          maxTokens: Math.min(1200, 120 + list.length * 60),
+          maxTokens: Math.min(800, 80 + list.length * 40),
           responseFormat: { type: 'json_object' },
-          timeoutMs: Math.min(20000, Math.max(this.timeout, 15000)),
+          timeoutMs: Math.min(validationTimeoutMs, 5000),
           maxRetries: 0,
         });
         parsed = parseValidatorResponse(repair.content);
@@ -1844,8 +1884,16 @@ Return JSON only in this exact shape:
       }
       return { accepted, rejected };
     } catch (err) {
-      // Do not silently accept unvalidated questions when the semantic validator
-      // fails repeatedly. Re-throw so generation can retry/fail clearly.
+      // Do not reject a valid quiz merely because the separate semantic validator
+      // request failed (provider 503/timeout/network). Keep deterministic checks and
+      // accept the generated questions; only explicit off-topic verdicts reject items.
+      const transient = ['timeout', 'network_error', 'provider_unavailable', 'rate_limit', 'empty_response', 'invalid_response'];
+      if (transient.includes(err.aiCategory) || /timeout|503|unavailable|network|aborted/i.test(err.message || '')) {
+        console.warn('[AI] Topic relevance semantic validation skipped due to provider failure:', err.message);
+        const accepted = list.filter((_, i) => !deterministicReject.has(i));
+        const rejected = [...deterministicReject].map((i) => ({ index: i, reason: 'Empty question' }));
+        return { accepted, rejected, skipped: true, skipReason: err.message };
+      }
       console.warn('[AI] Topic relevance validation failed:', err.message);
       throw makeAiError(`Topic relevance validation failed: ${err.message}`, 'invalid_response');
     }

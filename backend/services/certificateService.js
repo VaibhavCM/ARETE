@@ -54,18 +54,16 @@ function makeCertificateId() {
   return `ARETE-${rand}`;
 }
 
-// --- Eligibility: strictly more than 80% ----------------------------------
+// --- Eligibility: 80% or higher ------------------------------------------
 // The threshold is applied to the EXACT marks ratio
-// (obtainedMarks / evaluatedMaximumMarks): a score qualifies only when it
-// is > CERTIFICATE_PASS_PERCENT (80). Exactly 80% (4/5, 8/10, 4.8/6) does
-// NOT qualify — such attempts still receive the full personalized
-// learning analysis. A 1e-9 epsilon absorbs binary-float noise from
-// one-decimal marks (e.g. 4.8/6 computes as 80.00000000000001) without
-// ever letting a genuinely-at-or-below-80 ratio qualify, while a true
-// 80.01% (8001/10000) still qualifies.
+// (obtainedMarks / evaluatedMaximumMarks): a score qualifies when it is
+// >= CERTIFICATE_PASS_PERCENT (default 80). Exactly 80% (4/5, 8/10, 4.8/6)
+// qualifies. A tiny epsilon (1e-9) absorbs binary-float representation noise
+// around an exactly-equal ratio (real quiz scores differ by whole marks, so
+// no genuinely below-cutoff score can fall within this band).
 // Single source of truth lives in config/performanceConfig.js so the
 // certificate rule and the recommendation thresholds stay configurable
-// in one place (env CERTIFICATE_PASS_PERCENT, default 80, > qualifies).
+// in one place (env CERTIFICATE_PASS_PERCENT, default 80, >= qualifies).
 const { CERTIFICATE_PASS_PERCENT } = require('../config/performanceConfig');
 
 function getConfiguredPassPercent(settings, difficulty) {
@@ -91,8 +89,9 @@ function isCertificateEligible(obtainedMarks, maximumMarks, passPercent = CERTIF
   const cutoff = Number(passPercent);
   const effectiveCutoff = Number.isFinite(cutoff) ? cutoff : 80;
   if (!Number.isFinite(obtained) || !Number.isFinite(maximum) || maximum <= 0) return false;
-  // 1e-9 epsilon absorbs binary float noise without letting an exact-equal pass.
-  return (obtained / maximum) * 100 > effectiveCutoff + 1e-9;
+  const pct = (obtained / maximum) * 100;
+  // >= cutoff qualifies. Epsilon covers binary float noise at the exact boundary only.
+  return pct >= effectiveCutoff || Math.abs(pct - effectiveCutoff) <= 1e-9;
 }
 
 // Exact percentage rounded to 2dp for storage/display only. Eligibility
@@ -467,7 +466,7 @@ async function generateCertificatePdf(certificate, user, settings) {
 // the certificate. The helper never throws for delivery problems —
 // callers decide how to surface the outcome.
 
-const CERTIFICATE_EMAIL_SUBJECT = 'Congratulations! Your ARETE Learning Certificate is Ready';
+const CERTIFICATE_EMAIL_SUBJECT = 'Congratulations! Your ARETE Achievement Certificate is Ready';
 
 function certificateLearnerName(certificate, user) {
   return (certificate.learnerNameSnapshot || (user && user.name) || 'Student').trim();
@@ -485,27 +484,41 @@ function emailShell(innerHtml) {
   </div>`;
 }
 
-function buildCertificateEmailMessage(certificate, user) {
+function buildCertificateEmailMessage(certificate, user, subjectName = '') {
   const name = escapeHtml(certificateLearnerName(certificate, user));
   const verificationLink = verificationUrl(certificate.certificateId);
   const difficultyLabel = escapeHtml(difficultyDisplayLabel(certificate));
-  const topicLabel = escapeHtml((certificate.topicName || '').trim());
-  const topicLine = topicLabel
-    ? `Congratulations on successfully completing your <strong>${topicLabel}</strong> assessment!`
-    : `Congratulations on successfully completing your assessment!`;
-  const levelLine = certificate.topicName
-    ? `<p style="font-size:15px;line-height:1.6;margin:0 0 12px;">You have achieved a score of <strong>${formatScore(certificate.score)}%</strong> at the ${difficultyLabel} level.</p>`
-    : `<p style="font-size:15px;line-height:1.6;margin:0 0 12px;">You have achieved a score of <strong>${formatScore(certificate.score)}%</strong>.</p>`;
+  const topicLabel = escapeHtml((certificate.topicName || '').trim() || 'N/A');
+  const subjectLabel = escapeHtml(subjectName || 'N/A');
+  const issuedDate = new Date(certificate.issuedAt || Date.now()).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
   return emailShell(`
         <p style="font-size:16px;margin:0 0 12px;">Dear ${name},</p>
-        <p style="font-size:15px;line-height:1.6;margin:0 0 12px;">${topicLine}</p>
-        ${levelLine}
+        <p style="font-size:15px;line-height:1.6;margin:0 0 12px;">Congratulations!</p>
+        <p style="font-size:15px;line-height:1.6;margin:0 0 12px;">You have successfully completed your quiz on <strong>ARETE (Learn · Analyse · Achieve)</strong>.</p>
+        <p style="font-size:15px;line-height:1.6;margin:0 0 12px;">You have achieved the required score and qualified for your achievement certificate.</p>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px 16px;margin:0 0 14px;">
+          <p style="font-size:14px;line-height:1.8;margin:0;">
+            <strong>Certificate Details:</strong><br/>
+            Student Name: ${name}<br/>
+            Quiz Title: ${escapeHtml((certificate.quizTitleSnapshot || certificate.topicName || 'ARETE Quiz').trim())}<br/>
+            Subject: ${subjectLabel}<br/>
+            Topic: ${topicLabel}<br/>
+            Difficulty: ${difficultyLabel}<br/>
+            Score: ${Number(certificate.correctAnswers || 0)}/${Number(certificate.totalQuestions || 0)}<br/>
+            Percentage: ${formatScore(certificate.score)}%<br/>
+            Certificate ID: ${escapeHtml(certificate.certificateId)}<br/>
+            Issue Date: ${escapeHtml(issuedDate)}
+          </p>
+        </div>
         <p style="font-size:15px;line-height:1.6;margin:0 0 12px;">Your certificate is attached to this email as a PDF.</p>
-        <p style="font-size:14px;line-height:1.6;margin:0 0 12px;">Certificate ID: <strong>${escapeHtml(certificate.certificateId)}</strong><br/>
-        Verify this certificate anytime at: <a href="${escapeHtml(verificationLink)}">${escapeHtml(verificationLink)}</a></p>
-        <p style="font-size:15px;line-height:1.6;margin:0 0 12px;">Thank you for learning with ARETE.</p>
-        <p style="font-size:15px;line-height:1.6;margin:0 0 4px;">Keep learning. Keep growing.</p>
-        <p style="font-size:15px;line-height:1.6;margin:16px 0 0;">Best Regards,<br/><strong>ARETE Learning Platform</strong></p>
+        <p style="font-size:15px;line-height:1.6;margin:0 0 12px;">You can also view and download your certificate anytime from the My Certificates section of your ARETE dashboard.</p>
+        <p style="font-size:14px;line-height:1.6;margin:0 0 12px;">Verify this certificate anytime at: <a href="${escapeHtml(verificationLink)}">${escapeHtml(verificationLink)}</a></p>
+        <p style="font-size:15px;line-height:1.6;margin:0 0 4px;">Keep learning, keep improving, and keep achieving!</p>
+        <p style="font-size:15px;line-height:1.6;margin:16px 0 0;">Regards,<br/><strong>Team ARETE</strong><br/>Learn · Analyse · Achieve</p>
   `);
 }
 
@@ -594,10 +607,20 @@ async function deliverCertificateEmail({
       await certificate.save();
     }
 
+    let subjectName = '';
+    if (!message && certificate.subjectId) {
+      try {
+        const subj = await Subject.findById(certificate.subjectId).select('name');
+        subjectName = subj ? subj.name : '';
+      } catch (_) {
+        subjectName = '';
+      }
+    }
+
     const delivery = await sendImpl({
       email: recipient,
       subject: subject || CERTIFICATE_EMAIL_SUBJECT,
-      message: message || buildCertificateEmailMessage(certificate, user),
+      message: message || buildCertificateEmailMessage(certificate, user, subjectName),
       attachments: [{ filename: certificatePdfFileName(certificate), path: filePath }],
     });
 
@@ -725,7 +748,7 @@ async function shareCertificateByEmail({ certificate, user, recipients, sendImpl
 
 /**
  * Issue (or fetch the existing) certificates for ALL topics in a
- * completed attempt whose exact evaluated percentage is more than 80%.
+ * completed attempt whose exact evaluated percentage is >= 80% (or the configured cutoff).
  * Applies to every quiz type (practice and
  * level-completion alike) — eligibility is purely score-based.
  *
@@ -734,7 +757,7 @@ async function shareCertificateByEmail({ certificate, user, recipients, sendImpl
  * return the original certificate instead of creating duplicates.
  *
  * Returns [{ certificate, alreadyEarned }] — empty when no topic in the
- * attempt scores more than 80%. Never issues from a provisional attempt
+ * attempt scores >= the cutoff. Never issues from a provisional attempt
  * (the background written-answer resolver re-checks after finalization).
  * Newly issued certificates are automatically emailed (PDF attached) to
  * the learner via the existing Nodemailer service, with the delivery
@@ -856,6 +879,7 @@ async function issueCertificatesForAttempt(user, quiz, attempt) {
       subjectId: quiz.subjectId || attempt.subjectId || null,
       topicId,
       quizId: quiz._id,
+      quizTitleSnapshot: (quiz.title || topicName || 'ARETE Quiz').trim().slice(0, 200),
       assessmentId: attempt._id,
       score: exactPercentage(obtainedMarks, maximumMarks),
       totalQuestions: bucket.evaluatedQuestions ?? bucket.totalQuestions ?? 0,
@@ -896,7 +920,7 @@ async function issueCertificatesForAttempt(user, quiz, attempt) {
 /**
  * Backwards-compatible single-certificate wrapper: returns the first
  * issued/existing certificate for the attempt, or null when no topic
- * in the attempt scores more than 80%.
+ * in the attempt scores >= the configured cutoff.
  */
 async function issueCertificateForAttempt(user, quiz, attempt) {
   const results = await issueCertificatesForAttempt(user, quiz, attempt);

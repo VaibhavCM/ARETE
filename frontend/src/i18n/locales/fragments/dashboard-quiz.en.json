@@ -247,7 +247,7 @@
     "certificateSentToEmail": "Certificate sent to your registered email.",
     "certificateDownloadFailed": "Certificate download failed. Please try again from My Certificates.",
     "yourScorePercent": "Your score: {{percent}}%.",
-    "certificateNotEarnedBody": "You need to score more than 80% to earn this certificate. Keep practicing and try again!",
+    "certificateNotEarnedBody": "You need to score at least 80% to earn this certificate. Keep practicing and try again!",
     "practiceAgain": "Practice {{topic}} Again",
     "takeAnotherQuiz": "Take Another Quiz",
     "hideReview": "Hide Review",

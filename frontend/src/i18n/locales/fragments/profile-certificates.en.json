@@ -82,7 +82,7 @@
     "summaryEarned": "Download the PDF or email it to yourself anytime. Scores below {{percent}}% do not qualify — keep practicing to earn certificates for new topics and difficulties.",
     "takeAQuiz": "Take a Quiz",
     "emptyHeading": "Nothing here yet — your first certificate is one quiz away",
-    "emptyDescription": "Complete any quiz and score more than {{percent}}% for a topic at a difficulty (Beginner, Intermediate, or Advanced) to earn that topic's certificate.",
+    "emptyDescription": "Complete any quiz and score at least {{percent}}% for a topic at a difficulty (Beginner, Intermediate, or Advanced) to earn that topic's certificate.",
     "startAQuiz": "Start a Quiz",
     "history": "Certificate History",
     "historyLabel": "Certificate history",

@@ -97,6 +97,9 @@ const Quiz = () => {
   const [generateStage, setGenerateStage] = useState('idle');
   const [error, setError] = useState(null);
   const [quiz, setQuiz] = useState(null);
+  const [generationMeta, setGenerationMeta] = useState(null);
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const timerRef = useRef(null);
 
   const [formData, setFormData] = useState({
     subjectId: searchParams.get('subjectId') || '',
@@ -106,7 +109,7 @@ const Quiz = () => {
     quizType: searchParams.get('quizType') === 'level-completion' ? 'level-completion' : 'practice',
     sourceType: 'ai',
   });
-  // Fixed certificate rule from the server (more than 80%); the legacy
+  // Fixed certificate rule from the server (>= 80%); the legacy
   // per-level admin percents are display-only and must NOT drive this text.
   const [eligibilityPercent, setEligibilityPercent] = useState(80);
   const [language, setLanguage] = useState(
@@ -285,6 +288,11 @@ const Quiz = () => {
     setGenerating(true);
     setGenerateStage('preparing');
     setError(null);
+    setGenerationMeta(null);
+    const startedAt = Date.now();
+    setElapsedMs(0);
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = setInterval(() => setElapsedMs(Date.now() - startedAt), 200);
     const stageTimers = [
       setTimeout(() => setGenerateStage('generating'), 1200),
       setTimeout(() => setGenerateStage('validating'), 6000),
@@ -326,7 +334,14 @@ const Quiz = () => {
         setGenerateStage('ready');
         // Show a short preview/summary first; the student starts the quiz
         // from the card below (demo mode is clearly labeled there).
-        setQuiz(response.data.data);
+        const data = response.data.data;
+        setQuiz(data);
+        setGenerationMeta({
+          generationTimeMs: data.generationTimeMs ?? (Date.now() - startedAt),
+          cacheHit: Boolean(data.cacheHit),
+          providerUsed: data.providerUsed || data.generationSource || '',
+          joinedExistingRequest: Boolean(data.joinedExistingRequest),
+        });
       }
     } catch (err) {
       // apiErrorMessage distinguishes a genuine network failure (no
@@ -339,6 +354,8 @@ const Quiz = () => {
       }));
     } finally {
       stageTimers.forEach(clearTimeout);
+      if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
+      setElapsedMs((prev) => prev || (Date.now() - startedAt));
       setGenerating(false);
       setGenerateStage('idle');
     }
@@ -880,6 +897,7 @@ const Quiz = () => {
                         : generateStage === 'generating'
                           ? t('quiz.stageGenerating')
                           : t('quiz.stagePreparing')}
+                      <span className="text-xs font-normal opacity-90">{(elapsedMs / 1000).toFixed(1)}s</span>
                     </>
                   ) : (
                     <>
@@ -926,6 +944,14 @@ const Quiz = () => {
               {(quiz.usingDemo || quiz.generationSource === 'LOCAL_FALLBACK') && (
                 <p className="mt-1 text-sm text-amber-800" role="status">
                   {t('learning.localFallbackNote')}
+                </p>
+              )}
+              {(generationMeta || quiz.generationTimeMs !== undefined) && (
+                <p className="mt-2 text-xs text-gray-500">
+                  Generated in {(((generationMeta?.generationTimeMs ?? quiz.generationTimeMs) || 0) / 1000).toFixed(2)}s
+                  {(generationMeta?.cacheHit ?? quiz.cacheHit) ? ' ? cache hit' : ' ? live generation'}
+                  {(generationMeta?.providerUsed || quiz.providerUsed || quiz.generationSource) ? ` ? provider: ${generationMeta?.providerUsed || quiz.providerUsed || quiz.generationSource}` : ''}
+                  {(generationMeta?.joinedExistingRequest || quiz.joinedExistingRequest) ? ' ? joined in-flight request' : ''}
                 </p>
               )}
             </div>

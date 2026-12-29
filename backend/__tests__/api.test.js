@@ -2493,13 +2493,13 @@ describe('Certificates and achievements', () => {
     return res;
   }
 
-  test('eligibility is strictly more than 80% on the exact marks ratio', () => {
+  test('eligibility is >= 80% on the exact marks ratio', () => {
     const { isCertificateEligible, exactPercentage } = certificateService;
     expect(isCertificateEligible(7, 10)).toBe(false); // 70%
     expect(isCertificateEligible(7999, 10000)).toBe(false); // 79.99%
-    expect(isCertificateEligible(8, 10)).toBe(false); // exactly 80% does NOT qualify
-    expect(isCertificateEligible(4, 5)).toBe(false); // exactly 80%
-    expect(isCertificateEligible(4.8, 6)).toBe(false); // exactly 80% (float noise)
+    expect(isCertificateEligible(8, 10)).toBe(true); // exactly 80% qualifies
+    expect(isCertificateEligible(4, 5)).toBe(true); // exactly 80%
+    expect(isCertificateEligible(4.8, 6)).toBe(true); // exactly 80% (float noise)
     expect(isCertificateEligible(8001, 10000)).toBe(true); // 80.01%
     expect(isCertificateEligible(85, 100)).toBe(true);
     expect(isCertificateEligible(95, 100)).toBe(true);
@@ -2518,18 +2518,19 @@ describe('Certificates and achievements', () => {
     expect(normalizeTopic('Java')).not.toBe(normalizeTopic('JavaScript'));
   });
 
-  test('exactly 80% earns NO certificate (strictly-more-than-80% rule); analysis still generated', async () => {
+  test('exactly 80% earns a certificate (>= 80% rule); analysis still generated', async () => {
     const freshQuizId = await generateCustomQuizId('BoundaryTopic42', { numberOfQuestions: 5 });
     const res = await submitFirstNCorrect(freshQuizId, 4); // 4/5 = 80%
     expect(res.body.data.percentage).toBe(80);
-    expect(res.body.data.certificate).toBeFalsy();
-    expect(res.body.data.passed).toBe(false);
+    expect(res.body.data.certificate).toBeTruthy();
+    expect(res.body.data.certificate.score).toBe(80);
+    expect(res.body.data.passed).toBe(true);
     expect(res.body.data.normalizedTopics).toContain('boundarytopic42');
-    // At-or-below 80% still gets the full personalized learning analysis.
+    // Analysis is still generated.
     expect(res.body.data.analysis).toBeTruthy();
 
     const attemptDoc = await QuizAttempt.findById(res.body.data.attemptId);
-    expect(attemptDoc.passed).toBe(false);
+    expect(attemptDoc.passed).toBe(true);
     expect(attemptDoc.normalizedTopics).toContain('boundarytopic42');
 
     const count = await Certificate.countDocuments({
@@ -2537,14 +2538,14 @@ describe('Certificates and achievements', () => {
       normalizedTopic: 'boundarytopic42',
       difficulty: 'easy',
     });
-    expect(count).toBe(0);
+    expect(count).toBe(1);
 
     const issue = await api
       .post('/api/certificates/issue')
       .set(auth(studentToken))
       .send({ attemptId: res.body.data.attemptId });
-    expect(issue.status).toBe(422);
-    expect(issue.body.error).toMatch(/more than 80%/);
+    expect(issue.status).toBe(200);
+    expect(issue.body.alreadyExists).toBe(true);
   });
 
   test('90% earns, a 70% hard attempt does not block a later 90% hard certificate (dashboard counts follow)', async () => {
@@ -2747,7 +2748,7 @@ describe('Certificates and achievements', () => {
     expect(res.status).toBe(401);
   });
 
-  test('a passing PRACTICE quiz earns a topic certificate (score more than 80%)', async () => {
+  test('a passing PRACTICE quiz earns a topic certificate (score >= 80%)', async () => {
     const { attemptId, res } = await generateAndSubmit({ quizType: 'practice', mode: 'correct' });
     expect(res.body.data.certificate).toBeTruthy();
     expect(res.body.data.certificate.level).toBe('easy');
@@ -2772,7 +2773,7 @@ describe('Certificates and achievements', () => {
 
     const issue = await api.post('/api/certificates/issue').set(auth(studentToken)).send({ attemptId });
     expect(issue.status).toBe(422);
-    expect(issue.body.error).toMatch(/more than 80%/);
+    expect(issue.body.error).toMatch(/at least 80%/);
   });
 
   test('passing a level-completion assessment issues exactly one certificate', async () => {
@@ -3077,7 +3078,7 @@ describe('AI-only generation guarantees, start endpoint, written evaluation', ()
     expect(res.body.data.questions[0]).not.toHaveProperty('correctAnswer');
   });
 
-  test('AI provider failure falls back to a clearly-labelled LOCAL quiz (never passed off as AI)', async () => {
+  test('AI provider failure returns a clear controlled error (no silent local fallback quiz)', async () => {
     const before = await Quiz.countDocuments({ userId: studentId });
     aiService.generateQuiz.mockImplementationOnce(async () => {
       throw new Error('provider unavailable');
@@ -3086,20 +3087,14 @@ describe('AI-only generation guarantees, start endpoint, written evaluation', ()
       .post('/api/quizzes/generate-ai')
       .set(auth(studentToken))
       .send({ subjectName: 'World History', customTopics: ['Roman Empire'], difficulty: 'easy', numberOfQuestions: 2 });
-    expect(res.status).toBe(201);
-    // The source must be explicit so the UI can label it honestly.
-    expect(res.body.data.generationSource).toBe('LOCAL_FALLBACK');
-    expect(res.body.data.usingDemo).toBe(true);
-    expect(res.body.data.generationNote).toMatch(/no AI provider/i);
+    expect([502, 503, 504]).toContain(res.status);
+    expect(res.body.success).toBe(false);
+    expect(String(res.body.error || '')).toMatch(/temporarily unavailable|try again/i);
     // No provider internals may leak to the client.
     expect(JSON.stringify(res.body)).not.toContain('sk-');
     expect(res.body).not.toHaveProperty('stack');
     const after = await Quiz.countDocuments({ userId: studentId });
-    expect(after).toBe(before + 1);
-    // Stored quiz must carry the same honest label.
-    const stored = await Quiz.findById(res.body.data.quizId);
-    expect(stored.aiMetadata.provider).toBe('LOCAL_FALLBACK');
-    expect(stored.questions.every((q) => q.aiGenerated === false)).toBe(true);
+    expect(after).toBe(before); // no invalid/misleading quiz saved
   });
 
   test('POST /api/quizzes/:id/start returns sanitized questions for the owner only', async () => {
@@ -3201,10 +3196,9 @@ describe('AI-only generation guarantees, start endpoint, written evaluation', ()
         .post('/api/quizzes/generate-ai')
         .set(auth(studentToken))
         .send({ subjectName: 'World History', customTopics: ['Roman Empire'], difficulty: 'easy', numberOfQuestions: 2 });
-      // Provider failures on the generation path fall back to the local
-      // question bank instead of erroring — but always labelled as such.
-      expect(rateLimited.status).toBe(201);
-      expect(rateLimited.body.data.generationSource).toBe('LOCAL_FALLBACK');
+      expect(rateLimited.status).toBe(429);
+      expect(rateLimited.body.success).toBe(false);
+      expect(String(rateLimited.body.error || '')).toMatch(/rate limit|wait/i);
 
       aiService.generateQuiz.mockImplementationOnce(async () => {
         throw makeAiError('AI API error (401): invalid key', 'invalid_api_key', 401);
@@ -3213,8 +3207,8 @@ describe('AI-only generation guarantees, start endpoint, written evaluation', ()
         .post('/api/quizzes/generate-ai')
         .set(auth(studentToken))
         .send({ subjectName: 'World History', customTopics: ['Roman Empire'], difficulty: 'easy', numberOfQuestions: 2 });
-      expect(badKey.status).toBe(201);
-      expect(badKey.body.data.generationSource).toBe('LOCAL_FALLBACK');
+      expect(badKey.status).toBe(502);
+      expect(String(badKey.body.error || '')).toMatch(/API key/i);
       // Client-visible errors must never leak provider internals.
       expect(JSON.stringify(badKey.body)).not.toContain('sk-');
       expect(badKey.body).not.toHaveProperty('stack');
@@ -3809,7 +3803,7 @@ describe('Personalized recommendations (clustering, resources, study plan)', () 
     expect(analysis.clusterInfo.clusterId).toBeNull();
   });
 
-  test('scenario 2+3: 70% gets moderate recommendations without certificate; exactly 80% is strong but earns NO certificate', async () => {
+  test('scenario 2+3: 70% gets moderate recommendations without certificate; exactly 80% is strong and earns a certificate', async () => {
     const seventy = await generateAndSubmit('RecModerate70Topic', 7, { total: 10 });
     expect(seventy.res.body.data.percentage).toBe(70);
     expect(seventy.res.body.data.certificate).toBeFalsy();
@@ -3824,9 +3818,8 @@ describe('Personalized recommendations (clustering, resources, study plan)', () 
 
     const eighty = await generateAndSubmit('RecExact80Topic', 8, { total: 10 });
     expect(eighty.res.body.data.percentage).toBe(80);
-    // Strictly-more-than-80% rule: exactly 80% is classified strong and
-    // still receives analysis, but earns no certificate.
-    expect(eighty.res.body.data.certificate).toBeFalsy();
+    // >= 80% rule: exactly 80% is classified strong and earns a certificate.
+    expect(eighty.res.body.data.certificate).toBeTruthy();
     expect(eighty.res.body.data.analysis.strongTopics).toContain('RecExact80Topic');
   });
 
@@ -3954,9 +3947,10 @@ describe('Personalized recommendations (clustering, resources, study plan)', () 
       .post('/api/quizzes/practice-weak-topics')
       .set(auth(studentToken))
       .send({ difficulty: 'easy', numberOfQuestions: 5 });
-    // Provider down: the request still succeeds with a labelled local quiz.
-    expect(res.status).toBe(201);
-    expect(res.body.data.generationSource).toBe('LOCAL_FALLBACK');
+    // Provider down: return a clear controlled error (no silent local fallback quiz).
+    expect([502, 503, 504]).toContain(res.status);
+    expect(res.body.success).toBe(false);
+    expect(String(res.body.error || '')).toMatch(/temporarily unavailable|try again/i);
     expect(JSON.stringify(res.body)).not.toContain('stack');
 
     const latestAfter = await api.get('/api/recommendations/latest-analysis').set(auth(studentToken));
@@ -4195,7 +4189,7 @@ describe('Universal quiz generation (predefined catalog + custom topics)', () =>
     expect(quizDoc.questions.every((q) => q.options.length === 2)).toBe(true);
   });
 
-  test('scenarios 13-17: custom >80% earns certificate on the exact custom topic with automatic email attempt; exactly 80% earns none but is analysed', async () => {
+  test('scenarios 13-17: custom >=80% earns certificate on the exact custom topic with automatic email attempt; exactly 80% also earns and is analysed', async () => {
     // 90% on a custom topic: certificate carries the exact custom topic name.
     const gen90 = await api
       .post('/api/quizzes/generate')
@@ -4217,16 +4211,16 @@ describe('Universal quiz generation (predefined catalog + custom topics)', () =>
     expect(autoAttempts.length).toBeGreaterThanOrEqual(1);
     expect(autoAttempts[autoAttempts.length - 1].deliveryStatus).toBe('failed');
 
-    // Exactly 80% on another custom topic: no certificate, analysis present.
+    // Exactly 80% on another custom topic: certificate earned and analysis present.
     const gen80 = await api
       .post('/api/quizzes/generate')
       .set(auth(studentToken))
       .send({ customTopics: ['UniversalExact80Topic'], difficulty: 'easy', numberOfQuestions: 10, quizType: 'practice' });
     const res80 = await submitFirstN(gen80.body.data.quizId, 8);
     expect(res80.body.data.percentage).toBe(80);
-    expect(res80.body.data.certificate).toBeFalsy();
+    expect(res80.body.data.certificate).toBeTruthy();
     expect(res80.body.data.analysis).toBeTruthy();
-    expect(await Certificate.countDocuments({ userId: studentId, normalizedTopic: 'universalexact80topic', difficulty: 'easy' })).toBe(0);
+    expect(await Certificate.countDocuments({ userId: studentId, normalizedTopic: 'universalexact80topic', difficulty: 'easy' })).toBe(1);
 
     // Weak custom-topic performance still flows into recommendations.
     const genWeak = await api
@@ -4536,11 +4530,11 @@ describe('Certificate templates, automatic email claims, and sharing', () => {
     expect(autoRecords.length).toBe(1);
   });
 
-  test('scenario C: exactly 80% creates no certificate and no automatic email record for a certificate', async () => {
+  test('scenario C: exactly 80% creates a certificate and an automatic email attempt (>=80 rule)', async () => {
     const quizId = await generateTopicQuiz('CertExact80ShareTopic', 10);
     const res = await submitN(quizId, 8);
     expect(res.body.data.percentage).toBe(80);
-    expect(res.body.data.certificate).toBeFalsy();
-    expect(await Certificate.countDocuments({ userId: studentId, normalizedTopic: 'certexact80sharetopic', difficulty: 'easy' })).toBe(0);
+    expect(res.body.data.certificate).toBeTruthy();
+    expect(await Certificate.countDocuments({ userId: studentId, normalizedTopic: 'certexact80sharetopic', difficulty: 'easy' })).toBe(1);
   });
 });

@@ -45,8 +45,8 @@ Key settings in `backend/.env`:
 | `YOUTUBE_CACHE_TTL_MINUTES`, `YOUTUBE_MAX_RESULTS` | YouTube cache/results | 60 / 5 |
 
 Notes:
-- `RECOMMENDATION_CUTOFF_PERCENT` and `CERTIFICATE_PASS_PERCENT` are independent. Recommendations below 60 get personalized analysis/resources by default; certificates require strictly more than 80 by default.
-- Admin certificate settings (`easyPassPercent`, `mediumPassPercent`, `hardPassPercent`) override the env default per level; exactly-at-cutoff still never qualifies.
+- `RECOMMENDATION_CUTOFF_PERCENT` and `CERTIFICATE_PASS_PERCENT` are independent. Recommendations below 60 get personalized analysis/resources by default; certificates require a score of 80% or higher by default.
+- Admin certificate settings (`easyPassPercent`, `mediumPassPercent`, `hardPassPercent`) override the env default per level; a score exactly at cutoff qualifies (>= 80%).
 - Values are bounded and non-numeric values fall back to safe defaults.
 - The real `.env` is never touched by setup scripts or reports; only `.env.example` documents the variables.
 

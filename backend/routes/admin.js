@@ -8,6 +8,7 @@ const {
   getAdminQuizzes,
   deleteAdminQuiz,
   updateUserRole,
+  getAIPerformance,
 } = require('../controllers/adminController');
 const { protect, authorize } = require('../middleware/auth');
 const {
@@ -25,6 +26,7 @@ router.get('/subjects', getAdminSubjects);
 router.get('/topics', getAdminTopics);
 router.get('/quizzes', getAdminQuizzes);
 router.delete('/quizzes/:id', deleteAdminQuiz);
+router.get('/ai-performance', getAIPerformance);
 router.get('/certificate-settings', getCertificateSettings);
 router.put('/certificate-settings', updateCertificateSettings);
 router.put('/users/:id/role', updateUserRole);

@@ -145,7 +145,7 @@ class ProviderManager {
 
     // Key candidates: provider-specific env, then shared AI_API_KEY for
     // the primary provider. Explicit provider env vars always win.
-    const isPrimary = providerName === String(process.env.AI_PROVIDER || 'openai').trim().toLowerCase();
+    const isPrimary = providerName === String(process.env.AI_PRIMARY_PROVIDER || process.env.AI_PROVIDER || 'openai').trim().toLowerCase();
     const keyCandidates = [
       preset.keyEnv ? process.env[preset.keyEnv] : undefined,
       ...(preset.extraKeyEnv || []).map((k) => process.env[k]),
@@ -198,7 +198,7 @@ class ProviderManager {
    * still receive a "not configured" error from aiService.
    */
   getChain() {
-    const primaryName = String(process.env.AI_PROVIDER || 'openai').trim().toLowerCase();
+    const primaryName = String(process.env.AI_PRIMARY_PROVIDER || process.env.AI_PROVIDER || 'openai').trim().toLowerCase();
     const fallbackName = String(process.env.AI_FALLBACK_PROVIDER || '').trim().toLowerCase();
 
     const names = [];
@@ -397,7 +397,7 @@ class ProviderManager {
   /** Structured, key-free status line for startup logs / health checks. */
   getStatus() {
     return {
-      primary: String(process.env.AI_PROVIDER || 'openai').trim().toLowerCase(),
+      primary: String(process.env.AI_PRIMARY_PROVIDER || process.env.AI_PROVIDER || 'openai').trim().toLowerCase(),
       fallback: String(process.env.AI_FALLBACK_PROVIDER || '').trim().toLowerCase() || null,
       chain: this.getChain().map((c) => ({ name: c.name, model: c.model, baseUrl: c.baseUrl })),
       successes: this.successes,

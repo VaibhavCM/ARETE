@@ -44,7 +44,7 @@ const getMyCertificates = asyncHandler(async (req, res) => {
     count: certificates.length,
     data: {
       certificates,
-      // Eligibility rule: score strictly greater than configured cutoff.
+      // Eligibility rule: score greater than or equal to configured cutoff.
       eligibilityPercent,
       // Admin-configured values (kept for display/back-compat).
       passingPercents: {
@@ -80,8 +80,8 @@ const getCertificate = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { ...certificate.toObject(), emailHistory } });
 });
 
-// @desc    Issue certificates for a qualifying attempt (score more than
-//          80% in a topic+difficulty) — also the retry path
+// @desc    Issue certificates for a qualifying attempt (score >= 80%
+//          in a topic+difficulty) — also the retry path
 //          if issuance failed during submission. Idempotent: re-issuing
 //          returns the existing certificates, never duplicates.
 // @route   POST /api/certificates/issue
@@ -122,7 +122,7 @@ const issueCertificate = asyncHandler(async (req, res) => {
     const settings = await certificateService.getCertificateSettings();
     const cutoff = certificateService.getConfiguredPassPercent(settings, attempt.difficulty || quiz.difficulty);
     const err = new Error(
-      `You need to score more than ${cutoff}% to earn this certificate. Your score was ${attempt.percentage}%. Keep practicing and try again!`
+      `You need to score at least ${cutoff}% to earn this certificate. Your score was ${attempt.percentage}%. Keep practicing and try again!`
     );
     err.statusCode = 422;
     throw err;
@@ -220,7 +220,7 @@ const downloadCertificate = asyncHandler(async (req, res) => {
 // @route   POST /api/certificates/:id/send-email
 // @access  Private
 const sendCertificateEmail = asyncHandler(async (req, res) => {
-  const { recipientEmail, confirm } = req.body || {};
+  const { confirm } = req.body || {};
 
   if (confirm !== true) {
     const err = new Error('Please confirm before sending the certificate email');
@@ -235,9 +235,11 @@ const sendCertificateEmail = asyncHandler(async (req, res) => {
     throw err;
   }
 
-  const recipient = String(recipientEmail || req.user.email).trim().toLowerCase();
+  // Always use the authenticated learner's registered email from DB (never trust client-supplied email).
+  const freshUser = await User.findById(req.user.id).select('email name');
+  const recipient = String((freshUser && freshUser.email) || certificate.learnerEmailSnapshot || '').trim().toLowerCase();
   if (!/^\S+@\S+\.\S+$/.test(recipient)) {
-    const err = new Error('Please enter a valid recipient email address');
+    const err = new Error('Your account does not have a valid registered email address');
     err.statusCode = 400;
     throw err;
   }
