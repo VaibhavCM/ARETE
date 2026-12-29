@@ -1,10 +1,10 @@
-/**
+﻿/**
  * ARETE interface-language registry.
  *
  * `coverage: 'complete'` languages ship a full bundled translation file
  * (see ./locales). Every other language is selectable in the UI and uses
- * the managed English fallback until its translation file is added —
- * the registry is data-driven, so adding a language never needs code
+ * the managed English fallback until its translation file is added.
+ * The registry is data-driven, so adding a language never needs code
  * changes beyond dropping in its locale file and flipping coverage.
  *
  * `rtl: true` languages lay the whole app out right-to-left (applied via
@@ -29,14 +29,14 @@ export const LANGUAGES = [
   { code: 'ur', nativeName: 'اردو', englishName: 'Urdu', group: 'indian', rtl: true, coverage: 'partial' },
   { code: 'sa', nativeName: 'संस्कृतम्', englishName: 'Sanskrit', group: 'indian', rtl: false, coverage: 'partial' },
   { code: 'kok', nativeName: 'कोंकणी', englishName: 'Konkani', group: 'indian', rtl: false, coverage: 'partial' },
-  { code: 'ks', nativeName: 'कश्मीरी', englishName: 'Kashmiri', group: 'indian', rtl: false, coverage: 'partial' },
+  { code: 'ks', nativeName: 'कॉशुर', englishName: 'Kashmiri', group: 'indian', rtl: false, coverage: 'partial' },
   { code: 'ne', nativeName: 'नेपाली', englishName: 'Nepali', group: 'indian', rtl: false, coverage: 'partial' },
   { code: 'sd', nativeName: 'سنڌي', englishName: 'Sindhi', group: 'indian', rtl: true, coverage: 'partial' },
-  { code: 'mai', nativeName: 'মৈথিলী', englishName: 'Maithili', group: 'indian', rtl: false, coverage: 'partial' },
+  { code: 'mai', nativeName: 'मैथिली', englishName: 'Maithili', group: 'indian', rtl: false, coverage: 'partial' },
   { code: 'doi', nativeName: 'डोगरी', englishName: 'Dogri', group: 'indian', rtl: false, coverage: 'partial' },
-  { code: 'brx', nativeName: 'बोडो', englishName: 'Bodo', group: 'indian', rtl: false, coverage: 'partial' },
-  { code: 'mni', nativeName: 'মণিপুরী', englishName: 'Manipuri', group: 'indian', rtl: false, coverage: 'partial' },
-  { code: 'sat', nativeName: 'संताली', englishName: 'Santali', group: 'indian', rtl: false, coverage: 'partial' },
+  { code: 'brx', nativeName: 'बड़ो', englishName: 'Bodo', group: 'indian', rtl: false, coverage: 'partial' },
+  { code: 'mni', nativeName: 'মৈতৈলোন্', englishName: 'Manipuri', group: 'indian', rtl: false, coverage: 'partial' },
+  { code: 'sat', nativeName: 'ᱥᱟᱱᱛᱟᱲᱤ', englishName: 'Santali', group: 'indian', rtl: false, coverage: 'partial' },
 
   // ---- International languages (fallback until translated) ----
   { code: 'es', nativeName: 'Español', englishName: 'Spanish', group: 'international', rtl: false, coverage: 'partial' },
@@ -69,8 +69,8 @@ export const LANGUAGES = [
   { code: 'th', nativeName: 'ไทย', englishName: 'Thai', group: 'international', rtl: false, coverage: 'partial' },
   { code: 'vi', nativeName: 'Tiếng Việt', englishName: 'Vietnamese', group: 'international', rtl: false, coverage: 'partial' },
   { code: 'fil', nativeName: 'Filipino', englishName: 'Filipino', group: 'international', rtl: false, coverage: 'partial' },
-  { code: 'my', nativeName: 'မြန်မာ', englishName: 'Burmese', group: 'international', rtl: false, coverage: 'partial' },
-  { code: 'km', nativeName: 'ខ្មែរ', englishName: 'Khmer', group: 'international', rtl: false, coverage: 'partial' },
+  { code: 'my', nativeName: 'မြန်မာဘာသာ', englishName: 'Burmese', group: 'international', rtl: false, coverage: 'partial' },
+  { code: 'km', nativeName: 'ភាសាខ្មែរ', englishName: 'Khmer', group: 'international', rtl: false, coverage: 'partial' },
   { code: 'si', nativeName: 'සිංහල', englishName: 'Sinhala', group: 'international', rtl: false, coverage: 'partial' },
   { code: 'sw', nativeName: 'Kiswahili', englishName: 'Swahili', group: 'international', rtl: false, coverage: 'partial' },
   { code: 'am', nativeName: 'አማርኛ', englishName: 'Amharic', group: 'international', rtl: false, coverage: 'partial' },
