@@ -735,8 +735,8 @@
       "quizTypeColumn": "Type",
       "documentType": "Document",
       "normalType": "Normal",
-      "belowCutoffBody": "Belo Utof Ody",
-      "belowCutoffTitle": "Belo Utof Itle"
+      "belowCutoffBody": "Your score is below the cutoff. Review the explanations, revisit weak concepts, and try the recommended study plan before your next attempt.",
+      "belowCutoffTitle": "Below {{cutoff}}% — Keep Practising"
     },
     "profile": {
       "title": "প্রোফাইল সেটিংস",
@@ -952,8 +952,8 @@
       "verificationCode": "যাচাই কোড",
       "verificationLink": "এই সার্টিফিকেটটি যাচাই করুন",
       "startQuiz": "Start Quiz",
-      "earnedCount": "Earne Ount",
-      "recipientsCount": "Recipient Ount"
+      "earnedCount": "অর্জিত সার্টিফিকেট: {{count}}",
+      "recipientsCount": "প্রাপক: {{count}}"
     },
     "footer": {
       "tagline": "AI-চালিত ব্যক্তিগত শেখা, বুদ্ধিমান মূল্যায়ন এবং অর্জনের সার্টিফিকেট।",
@@ -1322,11 +1322,11 @@
       "docHard": "Hard",
       "docMixed": "Mixed",
       "chatDeleteError": "Could not delete the conversation. Please try again.",
-      "docFileTooLarge": "Do Il O Arge",
-      "docFollowUpPlaceholder": "Do Ollo  Laceholder",
-      "docInvalidType": "Do Nvali Ype",
-      "localFallbackBadge": "Loca Allbac Adge",
-      "localFallbackNote": "Loca Allbac Ote",
+      "docFileTooLarge": "ফাইলটি খুব বড়। অনুগ্রহ করে একটি ছোট নথি আপলোড করুন।",
+      "docFollowUpPlaceholder": "এই নথি সম্পর্কে একটি পরবর্তী প্রশ্ন জিজ্ঞাসা করুন...",
+      "docInvalidType": "অবৈধ ফাইলের ধরন। অনুগ্রহ করে একটি সমর্থিত নথি আপলোড করুন।",
+      "localFallbackBadge": "স্থানীয় বিকল্প",
+      "localFallbackNote": "স্থানীয়ভাবে তৈরি সুপারিশ দেখানো হচ্ছে।",
       "pinnedChatsLabel": "Pinned",
       "recentChatsLabel": "Recent chats",
       "searchChatsAria": "Search conversations",

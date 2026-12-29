@@ -729,8 +729,8 @@
       "quizTypeColumn": "Type",
       "documentType": "Document",
       "normalType": "Normal",
-      "belowCutoffBody": "Belo Utof Ody",
-      "belowCutoffTitle": "Belo Utof Itle"
+      "belowCutoffBody": "Your score is below the cutoff. Review the explanations, revisit weak concepts, and try the recommended study plan before your next attempt.",
+      "belowCutoffTitle": "Below {{cutoff}}% — Keep Practising"
     },
     "profile": {
       "title": "சுயவிவர அமைப்புகள்",
@@ -946,8 +946,8 @@
       "verificationCode": "சரிபார்ப்பு குறியீடு",
       "verificationLink": "இந்தச் சான்றிதழைச் சரிபார்க்கவும்",
       "startQuiz": "Start Quiz",
-      "earnedCount": "Earne Ount",
-      "recipientsCount": "Recipient Ount"
+      "earnedCount": "பெற்ற சான்றிதழ்கள்: {{count}}",
+      "recipientsCount": "பெறுநர்கள்: {{count}}"
     },
     "footer": {
       "tagline": "AI சக்தியுடைய தனிப்பயனாக்கப்பட்ட கற்றல், அறிவார்ந்த மதிப்பீடுகள் மற்றும் சாதனைச் சான்றிதழ்கள்.",
@@ -1316,11 +1316,11 @@
       "docHard": "Hard",
       "docMixed": "Mixed",
       "chatDeleteError": "Could not delete the conversation. Please try again.",
-      "docFileTooLarge": "Do Il O Arge",
-      "docFollowUpPlaceholder": "Do Ollo  Laceholder",
-      "docInvalidType": "Do Nvali Ype",
-      "localFallbackBadge": "Loca Allbac Adge",
-      "localFallbackNote": "Loca Allbac Ote",
+      "docFileTooLarge": "கோப்பு மிக பெரியது. தயவுசெய்து சிறிய ஆவணத்தைப் பதிவேற்றவும்.",
+      "docFollowUpPlaceholder": "இந்த ஆவணத்தைப் பற்றி ஒரு தொடர்ச்சிக் கேள்வி கேளுங்கள்...",
+      "docInvalidType": "தவறான கோப்பு வகை. தயவுசெய்து ஆதரிக்கப்படும் ஆவணத்தைப் பதிவேற்றவும்.",
+      "localFallbackBadge": "உள்ளூர் மாற்று",
+      "localFallbackNote": "உள்ளூரில் உருவாக்கப்பட்ட பரிந்துரைகள் காட்டப்படுகின்றன.",
       "pinnedChatsLabel": "Pinned",
       "recentChatsLabel": "Recent chats",
       "searchChatsAria": "Search conversations",

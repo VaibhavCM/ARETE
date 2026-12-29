@@ -729,8 +729,8 @@
       "quizTypeColumn": "Type",
       "documentType": "Document",
       "normalType": "Normal",
-      "belowCutoffBody": "Belo Utof Ody",
-      "belowCutoffTitle": "Belo Utof Itle"
+      "belowCutoffBody": "Your score is below the cutoff. Review the explanations, revisit weak concepts, and try the recommended study plan before your next attempt.",
+      "belowCutoffTitle": "Below {{cutoff}}% — Keep Practising"
     },
     "profile": {
       "title": "ಪ್ರೊಫೈಲ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳು",
@@ -946,8 +946,8 @@
       "verificationCode": "ಪರಿಶೀಲನಾ ಕೋಡ್",
       "verificationLink": "ಈ ಪ್ರಮಾಣಪತ್ರವನ್ನು ಪರಿಶೀಲಿಸಿ",
       "startQuiz": "Start Quiz",
-      "earnedCount": "Earne Ount",
-      "recipientsCount": "Recipient Ount"
+      "earnedCount": "ಗಳಿಸಿದ ಪ್ರಮಾಣಪತ್ರಗಳು: {{count}}",
+      "recipientsCount": "ಸ್ವೀಕೃತದಾರರು: {{count}}"
     },
     "footer": {
       "tagline": "AI-ಚಾಲಿತ ವೈಯಕ್ತಿಕ ಕಲಿಕೆ, ಬುದ್ಧಿವಂತ ಮೌಲ್ಯಮಾಪನಗಳು ಮತ್ತು ಸಾಧನೆ ಪ್ರಮಾಣಪತ್ರಗಳು.",
@@ -1316,11 +1316,11 @@
       "docHard": "Hard",
       "docMixed": "Mixed",
       "chatDeleteError": "Could not delete the conversation. Please try again.",
-      "docFileTooLarge": "Do Il O Arge",
-      "docFollowUpPlaceholder": "Do Ollo  Laceholder",
-      "docInvalidType": "Do Nvali Ype",
-      "localFallbackBadge": "Loca Allbac Adge",
-      "localFallbackNote": "Loca Allbac Ote",
+      "docFileTooLarge": "ಫೈಲ್ ತುಂಬಾ ದೊಡ್ಡದಾಗಿದೆ. ದಯವಿಟ್ಟು ಚಿಕ್ಕ ದಾಖಲೆಯನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.",
+      "docFollowUpPlaceholder": "ಈ ದಾಖಲೆಯ ಬಗ್ಗೆ ಒಂದು ಮುಂದುವರಿದ ಪ್ರಶ್ನೆಯನ್ನು ಕೇಳಿ...",
+      "docInvalidType": "ಅಮಾನ್ಯ ಫೈಲ್ ಪ್ರಕಾರ. ದಯವಿಟ್ಟು ಬೆಂಬಲಿತ ದಾಖಲೆಯನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.",
+      "localFallbackBadge": "ಸ್ಥಳೀಯ ಪರ್ಯಾಯ",
+      "localFallbackNote": "ಸ್ಥಳೀಯವಾಗಿ ರಚಿಸಿದ ಶಿಫಾರಸುಗಳನ್ನು ತೋರಿಸಲಾಗುತ್ತಿದೆ.",
       "pinnedChatsLabel": "Pinned",
       "recentChatsLabel": "Recent chats",
       "searchChatsAria": "Search conversations",
