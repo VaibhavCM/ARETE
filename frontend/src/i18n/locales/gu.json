@@ -735,8 +735,8 @@
       "quizTypeColumn": "Type",
       "documentType": "Document",
       "normalType": "Normal",
-      "belowCutoffBody": "Belo Utof Ody",
-      "belowCutoffTitle": "Belo Utof Itle"
+      "belowCutoffBody": "Your score is below the cutoff. Review the explanations, revisit weak concepts, and try the recommended study plan before your next attempt.",
+      "belowCutoffTitle": "Below {{cutoff}}% — Keep Practising"
     },
     "profile": {
       "title": "પ્રોફાઇલ સેટિંગ્સ",
@@ -952,8 +952,8 @@
       "verificationCode": "ચકાસણી કોડ",
       "verificationLink": "આ પ્રમાણપત્ર ચકાસો",
       "startQuiz": "Start Quiz",
-      "earnedCount": "Earne Ount",
-      "recipientsCount": "Recipient Ount"
+      "earnedCount": "મેળવેલ પ્રમાણપત્રો: {{count}}",
+      "recipientsCount": "પ્રાપ્તકર્તાઓ: {{count}}"
     },
     "footer": {
       "tagline": "કૃત્રિમ બુદ્ધિ-સંચાલિત વ્યક્તિગત શીખવું, બુદ્ધિશાળી મૂલ્યાંકન અને સિદ્ધિ પ્રમાણપત્રો.",
@@ -1322,11 +1322,11 @@
       "docHard": "Hard",
       "docMixed": "Mixed",
       "chatDeleteError": "Could not delete the conversation. Please try again.",
-      "docFileTooLarge": "Do Il O Arge",
-      "docFollowUpPlaceholder": "Do Ollo  Laceholder",
-      "docInvalidType": "Do Nvali Ype",
-      "localFallbackBadge": "Loca Allbac Adge",
-      "localFallbackNote": "Loca Allbac Ote",
+      "docFileTooLarge": "ફાઇલ ખૂબ મોટી છે. કૃપા કરીને નાનો દસ્તાવેજ અપલોડ કરો.",
+      "docFollowUpPlaceholder": "આ દસ્તાવેજ વિશે આગળનો પ્રશ્ન પૂછો...",
+      "docInvalidType": "અમાન્ય ફાઇલ પ્રકાર. કૃપા કરીને સમર્થિત દસ્તાવેજ અપલોડ કરો.",
+      "localFallbackBadge": "સ્થાનિક વિકલ્પ",
+      "localFallbackNote": "સ્થાનિક રીતે બનાવેલી ભલામણો બતાવવામાં આવી રહી છે.",
       "pinnedChatsLabel": "Pinned",
       "recentChatsLabel": "Recent chats",
       "searchChatsAria": "Search conversations",

@@ -729,8 +729,8 @@
       "quizTypeColumn": "Type",
       "documentType": "Document",
       "normalType": "Normal",
-      "belowCutoffBody": "Belo Utof Ody",
-      "belowCutoffTitle": "Belo Utof Itle"
+      "belowCutoffBody": "Your score is below the cutoff. Review the explanations, revisit weak concepts, and try the recommended study plan before your next attempt.",
+      "belowCutoffTitle": "Below {{cutoff}}% — Keep Practising"
     },
     "profile": {
       "title": "ప్రొఫైల్ సెట్టింగ్‌లు",
@@ -946,8 +946,8 @@
       "verificationCode": "ధృవీకరణ కోడ్",
       "verificationLink": "ఈ సర్టిఫికెట్ ని ధృవీకరించండి",
       "startQuiz": "Start Quiz",
-      "earnedCount": "Earne Ount",
-      "recipientsCount": "Recipient Ount"
+      "earnedCount": "సంపాదించిన ప్రమాణపత్రాలు: {{count}}",
+      "recipientsCount": "గ్రహీతలు: {{count}}"
     },
     "footer": {
       "tagline": "AI-శక్తితో కూడిన వ్యక్తిగత అభ్యాసం, తెలివైన మూల్యాంకనాలు మరియు సాధన సర్టిఫికెట్‌లు.",
@@ -1316,11 +1316,11 @@
       "docHard": "Hard",
       "docMixed": "Mixed",
       "chatDeleteError": "Could not delete the conversation. Please try again.",
-      "docFileTooLarge": "Do Il O Arge",
-      "docFollowUpPlaceholder": "Do Ollo  Laceholder",
-      "docInvalidType": "Do Nvali Ype",
-      "localFallbackBadge": "Loca Allbac Adge",
-      "localFallbackNote": "Loca Allbac Ote",
+      "docFileTooLarge": "ఫైల్ చాలా పెద్దది. దయచేసి చిన్న పత్రాన్ని అప్‌లోడ్ చేయండి.",
+      "docFollowUpPlaceholder": "ఈ పత్రం గురించి ఒక తదుపరి ప్రశ్న అడగండి...",
+      "docInvalidType": "చెల్లని ఫైల్ రకం. దయచేసి మద్దతు ఉన్న పత్రాన్ని అప్‌లోడ్ చేయండి.",
+      "localFallbackBadge": "స్థానిక ప్రత్యామ్నాయం",
+      "localFallbackNote": "స్థానికంగా రూపొందించిన సిఫార్సులు చూపబడుతున్నాయి.",
       "pinnedChatsLabel": "Pinned",
       "recentChatsLabel": "Recent chats",
       "searchChatsAria": "Search conversations",

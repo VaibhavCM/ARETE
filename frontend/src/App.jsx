@@ -1,55 +1,62 @@
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import useAuthStore from './store/authStore';
 import i18n, { applyInterfaceLanguage } from './i18n';
-import PublicLayout from './components/layout/PublicLayout';
 import AppLayout from './components/layout/AppLayout';
 import ProtectedRoute from './components/layout/ProtectedRoute';
-import NotFound from './pages/common/NotFound';
-import Unauthorized from './pages/common/Unauthorized';
+
+const PageLoader = () => (
+  <div className="flex min-h-[40vh] items-center justify-center">
+    <div className="h-10 w-10 animate-spin rounded-full border-b-2 border-primary" />
+  </div>
+);
+
+const lazyPage = (loader) => lazy(loader);
 
 // Public pages
-import Home from './pages/public/Home';
-import Features from './pages/public/Features';
-import HowItWorks from './pages/public/HowItWorks';
-import About from './pages/public/About';
-import Contact from './pages/public/Contact';
-import VerifyCertificate from './pages/public/VerifyCertificate';
-import PrivacyPolicy from './pages/public/PrivacyPolicy';
-import TermsConditions from './pages/public/TermsConditions';
-import Login from './pages/auth/Login';
-import Register from './pages/auth/Register';
-import ForgotPassword from './pages/auth/ForgotPassword';
-import ResetPassword from './pages/auth/ResetPassword';
+const Home = lazyPage(() => import('./pages/public/Home'));
+const Features = lazyPage(() => import('./pages/public/Features'));
+const HowItWorks = lazyPage(() => import('./pages/public/HowItWorks'));
+const About = lazyPage(() => import('./pages/public/About'));
+const Contact = lazyPage(() => import('./pages/public/Contact'));
+const VerifyCertificate = lazyPage(() => import('./pages/public/VerifyCertificate'));
+const PrivacyPolicy = lazyPage(() => import('./pages/public/PrivacyPolicy'));
+const TermsConditions = lazyPage(() => import('./pages/public/TermsConditions'));
+const Login = lazyPage(() => import('./pages/auth/Login'));
+const Register = lazyPage(() => import('./pages/auth/Register'));
+const ForgotPassword = lazyPage(() => import('./pages/auth/ForgotPassword'));
+const ResetPassword = lazyPage(() => import('./pages/auth/ResetPassword'));
+const NotFound = lazyPage(() => import('./pages/common/NotFound'));
+const Unauthorized = lazyPage(() => import('./pages/common/Unauthorized'));
 
 // Authenticated (student-capable) pages
-import Dashboard from './pages/student/Dashboard';
-import Subjects from './pages/student/Subjects';
-import Topics from './pages/student/Topics';
-import Quiz from './pages/student/Quiz';
-import QuizAttempt from './pages/student/QuizAttempt';
-import Result from './pages/student/Result';
-import WeakTopics from './pages/student/WeakTopics';
-import StrongTopics from './pages/student/StrongTopics';
-import Analytics from './pages/student/Analytics';
-import History from './pages/student/History';
-import Resources from './pages/student/Resources';
-import Profile from './pages/student/Profile';
-import Settings from './pages/student/Settings';
-import Chat from './pages/student/Chat';
-import Documents from './pages/student/Documents';
-import AttemptDetail from './pages/student/AttemptDetail';
-import Certificates from './pages/student/Certificates';
-import LearningPlan from './pages/student/LearningPlan';
+const Dashboard = lazyPage(() => import('./pages/student/Dashboard'));
+const Subjects = lazyPage(() => import('./pages/student/Subjects'));
+const Topics = lazyPage(() => import('./pages/student/Topics'));
+const Quiz = lazyPage(() => import('./pages/student/Quiz'));
+const QuizAttempt = lazyPage(() => import('./pages/student/QuizAttempt'));
+const Result = lazyPage(() => import('./pages/student/Result'));
+const WeakTopics = lazyPage(() => import('./pages/student/WeakTopics'));
+const StrongTopics = lazyPage(() => import('./pages/student/StrongTopics'));
+const Analytics = lazyPage(() => import('./pages/student/Analytics'));
+const History = lazyPage(() => import('./pages/student/History'));
+const Resources = lazyPage(() => import('./pages/student/Resources'));
+const Profile = lazyPage(() => import('./pages/student/Profile'));
+const Settings = lazyPage(() => import('./pages/student/Settings'));
+const Chat = lazyPage(() => import('./pages/student/Chat'));
+const Documents = lazyPage(() => import('./pages/student/Documents'));
+const AttemptDetail = lazyPage(() => import('./pages/student/AttemptDetail'));
+const Certificates = lazyPage(() => import('./pages/student/Certificates'));
+const LearningPlan = lazyPage(() => import('./pages/student/LearningPlan'));
 
 // Admin pages
-import AdminDashboard from './pages/admin/AdminDashboard';
-import UserManagement from './pages/admin/UserManagement';
-import SubjectManagement from './pages/admin/SubjectManagement';
-import TopicManagement from './pages/admin/TopicManagement';
-import QuizManagement from './pages/admin/QuizManagement';
-import AdminAnalytics from './pages/admin/AdminAnalytics';
-import CertificateSettings from './pages/admin/CertificateSettings';
+const AdminDashboard = lazyPage(() => import('./pages/admin/AdminDashboard'));
+const UserManagement = lazyPage(() => import('./pages/admin/UserManagement'));
+const SubjectManagement = lazyPage(() => import('./pages/admin/SubjectManagement'));
+const TopicManagement = lazyPage(() => import('./pages/admin/TopicManagement'));
+const QuizManagement = lazyPage(() => import('./pages/admin/QuizManagement'));
+const AdminAnalytics = lazyPage(() => import('./pages/admin/AdminAnalytics'));
+const CertificateSettings = lazyPage(() => import('./pages/admin/CertificateSettings'));
 
 // ---- Public routes (navbar will be added to Home page) ----
 const publicRoutes = [
@@ -126,32 +133,34 @@ function App() {
   return (
     <>
       <LanguageSync />
-      <Routes>
-        {/* Public routes */}
-        {publicRoutes.map(({ path, element }) => (
-          <Route key={path} path={path} element={element} />
-        ))}
-
-        {/* Authenticated app routes (student + admin) share AppLayout/Outlet */}
-        <Route
-          element={
-            <ProtectedRoute>
-              <AppLayout />
-            </ProtectedRoute>
-          }
-        >
-          {studentRoutes.map(({ path, element }) => (
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
+          {/* Public routes */}
+          {publicRoutes.map(({ path, element }) => (
             <Route key={path} path={path} element={element} />
           ))}
-          {adminRoutes.map(({ path, element }) => (
-            <Route
-              key={path}
-              path={path}
-              element={<ProtectedRoute allowedRoles={['admin']}>{element}</ProtectedRoute>}
-            />
-          ))}
-        </Route>
-      </Routes>
+
+          {/* Authenticated app routes (student + admin) share AppLayout/Outlet */}
+          <Route
+            element={
+              <ProtectedRoute>
+                <AppLayout />
+              </ProtectedRoute>
+            }
+          >
+            {studentRoutes.map(({ path, element }) => (
+              <Route key={path} path={path} element={element} />
+            ))}
+            {adminRoutes.map(({ path, element }) => (
+              <Route
+                key={path}
+                path={path}
+                element={<ProtectedRoute allowedRoles={['admin']}>{element}</ProtectedRoute>}
+              />
+            ))}
+          </Route>
+        </Routes>
+      </Suspense>
     </>
   );
 }

@@ -219,7 +219,7 @@ const Dashboard = () => {
     setLoading(true);
     setError('');
     try {
-      const [overviewRes, progressRes, recRes, activityRes, perfRes] = await Promise.all([
+      const [overviewRes, progressRes, recRes, activityRes, perfRes] = await Promise.allSettled([
         api.get('/dashboard/overview'),
         api.get('/dashboard/progress'),
         api.get('/dashboard/recommendations'),
@@ -227,45 +227,32 @@ const Dashboard = () => {
         api.get('/performance/overview'),
       ]);
 
-      const overview = overviewRes.data.data || {};
+      const overview = overviewRes.status === 'fulfilled' ? (overviewRes.value.data.data || {}) : {};
+      const perf = perfRes.status === 'fulfilled' ? (perfRes.value.data.data || {}) : {};
+      const progress = progressRes.status === 'fulfilled' ? (progressRes.value.data.data || {}) : {};
+      const recs = recRes.status === 'fulfilled' ? (recRes.value.data.data || []) : [];
+      const acts = activityRes.status === 'fulfilled' ? (activityRes.value.data.data || []) : [];
+
       setStats({
         ...overview,
-        learningStreak: perfRes.data.data?.learningStreak || 0,
+        learningStreak: perf.learningStreak || overview.learningStreak || 0,
       });
-      setSourceTypePerformance(perfRes.data.data?.sourceTypePerformance || null);
+      setSourceTypePerformance(perf.sourceTypePerformance || overview.sourceTypePerformance || null);
       setProgressData({
         subjectProgress: [],
         topicProgress: [],
         scoreTrend: [],
         difficultyDistribution: { easy: 0, medium: 0, hard: 0 },
-        ...(progressRes.data.data || {}),
+        ...progress,
       });
-      setRecommendations(recRes.data.data || []);
-      setActivities(activityRes.data.data || []);
+      setRecommendations(recs);
+      setActivities(acts);
+      setCertificatesEarned(overview.totalCertificatesEarned ?? 0);
+      setTotalTopicsAvailable(overview.totalTopicsAvailable ?? 0);
 
-      try {
-        const certRes = await api.get('/certificates');
-        setCertificatesEarned(certRes.data.data?.progress?.earned ?? (certRes.data.data?.certificates || []).length);
-      } catch (e) {
-        setCertificatesEarned(0);
-      }
-
-      // Real denominator for Topic Coverage: total topics across subjects.
-      try {
-        const subjectsRes = await api.get('/subjects');
-        const subjects = subjectsRes.data.data || [];
-        const topicLists = await Promise.all(
-          subjects.map((s) =>
-            api.get(`/subjects/${s._id}/topics`).catch(() => null)
-          )
-        );
-        const total = topicLists.reduce(
-          (sum, r) => sum + (r ? r.data.data?.length || 0 : 0),
-          0
-        );
-        setTotalTopicsAvailable(total);
-      } catch (e) {
-        setTotalTopicsAvailable(0);
+      const anySuccess = [overviewRes, progressRes, recRes, activityRes, perfRes].some((r) => r.status === 'fulfilled');
+      if (!anySuccess) {
+        throw (overviewRes.reason || new Error('Dashboard load failed'));
       }
     } catch (err) {
       setError(apiErrorMessage(err, {

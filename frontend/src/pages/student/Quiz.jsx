@@ -94,6 +94,7 @@ const Quiz = () => {
   });
   const [selectedCategory, setSelectedCategory] = useState('');
   const [generating, setGenerating] = useState(false);
+  const [generateStage, setGenerateStage] = useState('idle');
   const [error, setError] = useState(null);
   const [quiz, setQuiz] = useState(null);
 
@@ -282,7 +283,12 @@ const Quiz = () => {
     }
 
     setGenerating(true);
+    setGenerateStage('preparing');
     setError(null);
+    const stageTimers = [
+      setTimeout(() => setGenerateStage('generating'), 1200),
+      setTimeout(() => setGenerateStage('validating'), 6000),
+    ];
 
     try {
       // Long per-call timeout: generation waits on the AI provider with
@@ -317,6 +323,7 @@ const Quiz = () => {
       }, { timeout: API_TIMEOUTS.generation });
 
       if (response.status === 201) {
+        setGenerateStage('ready');
         // Show a short preview/summary first; the student starts the quiz
         // from the card below (demo mode is clearly labeled there).
         setQuiz(response.data.data);
@@ -331,7 +338,9 @@ const Quiz = () => {
         timeoutMessage: t('quiz.generationTimeoutFallback'),
       }));
     } finally {
+      stageTimers.forEach(clearTimeout);
       setGenerating(false);
+      setGenerateStage('idle');
     }
   };
 
@@ -865,7 +874,12 @@ const Quiz = () => {
                 >
                   {generating ? (
                     <>
-                      <RefreshCw size={18} className="animate-spin" /> {t('quiz.generatingShort')}
+                      <RefreshCw size={18} className="animate-spin" />
+                      {generateStage === 'validating'
+                        ? t('quiz.stageValidating')
+                        : generateStage === 'generating'
+                          ? t('quiz.stageGenerating')
+                          : t('quiz.stagePreparing')}
                     </>
                   ) : (
                     <>

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../../services/api';
 import { useTheme } from '../../context/ThemeContext';
@@ -84,7 +84,15 @@ const Analytics = () => {
       .catch(() => {});
   }, []);
 
+  const requestSeq = useRef(0);
+  const abortRef = useRef(null);
+
   const fetchAnalytics = useCallback(async () => {
+    const seq = ++requestSeq.current;
+    if (abortRef.current) abortRef.current.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setError('');
     const params = new URLSearchParams();
@@ -93,25 +101,32 @@ const Analytics = () => {
     });
     const qs = params.toString();
     try {
+      const cfg = { signal: controller.signal };
       const [trendsRes, subjectsRes, topicsRes, historyRes] = await Promise.all([
-        api.get(`/performance/trends${qs ? `?${qs}` : ''}`),
-        api.get(`/performance/subjects${qs ? `?${qs}` : ''}`),
-        api.get(`/performance/topics${qs ? `?${qs}` : ''}`),
-        api.get(`/performance/history?page=1&limit=10${qs ? `&${qs}` : ''}`),
+        api.get(`/performance/trends${qs ? `?${qs}` : ''}`, cfg),
+        api.get(`/performance/subjects${qs ? `?${qs}` : ''}`, cfg),
+        api.get(`/performance/topics${qs ? `?${qs}` : ''}`, cfg),
+        api.get(`/performance/history?page=1&limit=10${qs ? `&${qs}` : ''}`, cfg),
       ]);
+      if (seq !== requestSeq.current) return; // stale response
       setTrends({ ...EMPTY_TRENDS, ...(trendsRes.data.data || {}) });
       setSubjectPerformance(subjectsRes.data.data || []);
       setTopicPerformance(topicsRes.data.data || []);
       setHistory(historyRes.data.data || []);
     } catch (err) {
+      if (controller.signal.aborted || err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') return;
+      if (seq !== requestSeq.current) return;
       setError(err.response?.data?.error || t('learning.loadAnalyticsError'));
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }, [filters]);
 
   useEffect(() => {
     fetchAnalytics();
+    return () => {
+      if (abortRef.current) abortRef.current.abort();
+    };
   }, [fetchAnalytics]);
 
   const handleFilterChange = (e) => {

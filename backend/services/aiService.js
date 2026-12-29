@@ -701,22 +701,32 @@ class AIService {
           : questionTypePreference === 'fill-blank'
             ? 'fill-in-the-blank'
             : 'quiz';
-    const systemPrompt = `You are an expert educational quiz generator. Generate ${numberOfQuestions} ${requestedFormat} questions for the subject "${subject}" on the topic(s) "${topic}" at ${difficulty} difficulty level.
+    const topicScope = topicList.length === 1
+      ? `the exact topic "${topicList[0]}"`
+      : `the exact selected topics (${topicList.join(', ')})`;
+    const systemPrompt = `You are an expert educational quiz generator for the ARETE learning platform. Generate exactly ${numberOfQuestions} ${requestedFormat} questions for the subject "${subject}" on ${topicScope} at ${difficulty} difficulty level.
 
-Difficulty guidelines (the actual reasoning and knowledge required must differ by level — never just reword the same question):
+TOPIC GROUNDING (MANDATORY):
+- Generate every question exclusively within ${topicScope} and only its genuinely relevant subtopics/concepts.
+- Before writing each question, mentally verify: "Is this question directly about the selected topic?" If not, discard it.
+- Do NOT generate questions about unrelated subjects, adjacent-but-different topics, or generic filler just to reach the requested count.
+- Do NOT silently switch topics, broaden the scope to the whole subject, or replace the selected topic with a similar one.
+- Closely related subtopics are allowed ONLY when they genuinely belong to the selected topic.
+- Preserve the intended meaning/scope of the exact topic text. Use the topic description / learning objectives and additional instructions to resolve scope and ambiguity when provided.
+- If the topic is very broad, generate a balanced quiz covering its main areas (still within that topic only).
+- If the topic is ambiguous and neither the description nor the instructions resolve it, cover the most standard educational interpretation at the requested difficulty.
+- Every question, option, correct answer, and explanation must be factually accurate, unambiguous, and educationally appropriate.
+- Do not invent facts, definitions, dates, statistics, formulas, or citations.
+- When source/document context is provided below, use that context as the primary factual source. Do NOT introduce facts that contradict the provided context.
+- If the available context is insufficient for a fact, do not invent it and do not change the topic.
+- If the topic is not educationally suitable, or cannot be answered reliably without fabricating information, do NOT generate questions. Return JSON only: {"error": "brief explanation of why this topic cannot be used for a quiz"}.
+${safeTopicDescription ? `- Topic description / learning objectives supplied by the learner: ${safeTopicDescription}` : ''}
+
+Difficulty guidelines (the actual reasoning and knowledge required must differ by level - never just reword the same question):
 - Beginner (easy): Basic concepts, definitions, simple examples, fundamental understanding, straightforward calculations
 - Intermediate (medium): Conceptual understanding, practical applications, comparisons, multi-step problems, moderate reasoning
 - Advanced (hard): Complex applications, problem-solving, analytical and scenario-based questions, deeper conceptual understanding, critical thinking
 ${difficulty === 'mixed' ? '- MIXED difficulty requested: distribute the questions across easy, medium and hard levels (roughly even split), and set each question\'s own "difficulty" field to its actual level (easy, medium or hard).' : ''}
-
-Topic fidelity rules:
-- Generate questions ONLY on the exact topic(s) requested above. Never silently substitute a different or merely similar topic, and never fall back to generic questions about the broader subject.
-- Preserve the intended subject and scope of the exact topic text. Use the topic description / learning objectives and additional instructions to resolve scope and ambiguity when provided.
-- If the topic is very broad, generate a balanced introductory quiz covering its main areas rather than focusing on one corner of it.
-- If the topic is ambiguous and neither the description nor the instructions resolve it, cover the most standard educational interpretation at the requested difficulty.
-- Use only accurate, reliable educational knowledge. Do not invent facts, definitions, statistics, or citations.
-- If the topic is not educationally suitable, or cannot be answered reliably without fabricating information, do NOT generate questions. Return JSON only: {"error": "brief explanation of why this topic cannot be used for a quiz"}.
-${safeTopicDescription ? `- Topic description / learning objectives supplied by the learner: ${safeTopicDescription}` : ''}
 
 Each question must have exactly 4 options (for MCQs), one correct answer, and a clear explanation. Prefer MCQs. Where natural for the subject, you may also use questionType "true-false" (options ["True","False"]), "fill-blank", "short-answer", "numerical", "written-answer", "scenario" (a short real-world situation followed by a question), or "code" (for free-text types set "options": [] and give the reference answer/solution in "correctAnswer"; for "code" also include "starterCode" when useful). Every question object must include its "questionType", "maximumMarks" (usually 5), and an "evaluationRubric" for written/scenario/code questions. Choose formats that genuinely fit the subject (e.g. numerical problems for mathematics/physics, code questions for programming topics, written explanations for concepts, scenario questions for applied subjects).
 ${questionTypePreference === 'mcq-only' ? 'IMPORTANT: Generate ONLY mcq questions.' : ''}
@@ -830,27 +840,41 @@ ${avoidList.length > 0 ? `- Do not repeat or closely paraphrase these previously
       }
 
       try {
-        return this.parseQuizResponse(
+        const parsedResult = this.parseQuizResponse(
           response.content,
           subject,
           topicList,
           difficulty,
           numberOfQuestions,
-          // Record the provider/model that actually answered (failover may
-          // have routed to the secondary) — never the configured primary.
-          // Recent questions are passed so paraphrased duplicates are
-          // rejected and regenerated instead of being stored.
           {
             provider: response.provider,
             model: response.model,
             avoidQuestions: avoidList,
-            // Source-grounded quizzes: reject questions whose wording,
-            // answer and explanation share no meaningful term with the
-            // supplied source content (unsupported/invented questions).
             sourceContent: sourceContent || '',
             questionTypePreference,
           }
         );
+
+        // Topic-relevance gate: reject off-topic / unrelated questions before
+        // they are saved. On failure, throw so the existing regeneration loop
+        // retries with explicit feedback (bounded attempts).
+        const relevance = await this.validateQuestionsTopicRelevance(parsedResult.questions, {
+          subject,
+          topics: topicList,
+          topicDescription: safeTopicDescription,
+          sourceContent: sourceContent || '',
+        });
+        if (relevance.rejected.length > 0) {
+          const details = relevance.rejected
+            .slice(0, 5)
+            .map((r) => `#${r.index + 1}: ${r.reason}`)
+            .join('; ');
+          const err = new Error(`Topic relevance validation failed for ${relevance.rejected.length} question(s): ${details}`);
+          err.aiCategory = 'invalid_response';
+          throw err;
+        }
+
+        return parsedResult;
       } catch (parseError) {
         // An unsuitable/unanswerable topic is a definitive learner error,
         // not malformed output: fail fast with the categorized error
@@ -1698,6 +1722,135 @@ Return a plain text response (not JSON).
    * Throws on any malformed question so the caller can regenerate once —
    * malformed questions are never returned.
    */
+  /**
+   * Batch topic-relevance gate (LLM). Returns { accepted: Question[], rejected: {index, reason}[] }.
+   * Fails open (accepts all) only when AI is unavailable / the check itself errors, because
+   * the prompt already enforces topic grounding and structural validation still applies.
+   */
+  async validateQuestionsTopicRelevance(questions, { subject = '', topics = [], topicDescription = '', sourceContent = '' } = {}) {
+    const list = Array.isArray(questions) ? questions : [];
+    if (list.length === 0) return { accepted: [], rejected: [] };
+    const topicList = (Array.isArray(topics) ? topics : String(topics || '').split(',')).map(t => String(t||'').trim()).filter(Boolean);
+    const topicLabel = topicList.join(', ') || subject || 'the selected topic';
+    // Deterministic pre-check: flag obviously empty/missing items (should not happen after parse).
+    const deterministicReject = new Set();
+    list.forEach((q, i) => {
+      const text = String(q?.question || '').trim();
+      if (!text) deterministicReject.add(i);
+    });
+
+    // If AI is not configured, we cannot do an LLM relevance pass; keep deterministic result.
+    if (!this.isConfigured()) {
+      const accepted = list.filter((_, i) => !deterministicReject.has(i));
+      const rejected = list.map((_, i) => i).filter(i => deterministicReject.has(i)).map(index => ({ index, reason: 'Empty question' }));
+      return { accepted, rejected };
+    }
+
+    const safeSource = String(sourceContent || '').trim().slice(0, 4000);
+    const items = list.map((q, i) => ({
+      index: i,
+      question: String(q.question || '').slice(0, 300),
+      options: Array.isArray(q.options) ? q.options.slice(0, 4).map(o => String(o).slice(0, 120)) : [],
+      correctAnswer: String(q.correctAnswer || '').slice(0, 200),
+      topic: String(q.topic || '').slice(0, 80),
+    }));
+
+    const system = `You are a strict quiz quality reviewer. Decide whether each question is directly relevant to the user's selected topic.
+Return JSON only.`;
+    const user = `Selected subject: ${String(subject || '').slice(0, 120)}
+Selected topic(s): ${topicLabel}
+Topic description/learning objectives: ${String(topicDescription || '').slice(0, 500) || '(none)'}
+${safeSource ? `Source/document context (questions must be grounded in this when provided):\n${safeSource}\n` : ''}
+
+For EACH question, answer whether it is DIRECTLY relevant to the selected topic (or a genuinely related subtopic of that same topic). 
+Mark relevant=false if the question is about a different subject/topic, is generic filler unrelated to the topic, contradicts the provided source context, or is factually/structurally unusable.
+Be strict about topic relevance but do NOT reject a question merely because it uses a subtopic name instead of the exact topic name.
+
+Questions:
+${JSON.stringify(items)}
+
+Return JSON only in this exact shape:
+{"results":[{"index":0,"relevant":true,"reason":"short reason"}]}`;
+
+    const parseValidatorResponse = (content) => {
+      let cleaned = String(content || '').trim();
+      cleaned = cleaned.replace(/^\`\`\`json\s*/i, '').replace(/^\`\`\`\s*/i, '').replace(/\s*\`\`\`$/i, '');
+      try {
+        return JSON.parse(cleaned);
+      } catch (e) {
+        const start = cleaned.indexOf('{');
+        const end = cleaned.lastIndexOf('}');
+        if (start >= 0 && end > start) return JSON.parse(cleaned.slice(start, end + 1));
+        throw e;
+      }
+    };
+
+    try {
+      const response = await this.chatCompletion([
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ], {
+        temperature: 0,
+        maxTokens: Math.min(1200, 120 + list.length * 60),
+        responseFormat: { type: 'json_object' },
+        timeoutMs: Math.min(20000, Math.max(this.timeout, 15000)),
+        maxRetries: 0,
+      });
+      let parsed;
+      try {
+        parsed = parseValidatorResponse(response.content);
+      } catch (parseErr) {
+        // One bounded repair attempt for malformed validator JSON.
+        const repair = await this.chatCompletion([
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+          { role: 'assistant', content: String(response.content || '').slice(0, 2000) },
+          { role: 'user', content: 'Your previous response was not valid JSON. Return valid JSON only in the exact shape {"results":[{"index":0,"relevant":true,"reason":"..."}]}.' },
+        ], {
+          temperature: 0,
+          maxTokens: Math.min(1200, 120 + list.length * 60),
+          responseFormat: { type: 'json_object' },
+          timeoutMs: Math.min(20000, Math.max(this.timeout, 15000)),
+          maxRetries: 0,
+        });
+        parsed = parseValidatorResponse(repair.content);
+      }
+
+      const results = Array.isArray(parsed?.results) ? parsed.results : [];
+      const byIndex = new Map();
+      for (const r of results) {
+        const idx = Number(r?.index);
+        if (Number.isInteger(idx) && idx >= 0 && idx < list.length) {
+          byIndex.set(idx, { relevant: r?.relevant !== false, reason: String(r?.reason || '').slice(0, 200) });
+        }
+      }
+      const accepted = [];
+      const rejected = [];
+      list.forEach((q, i) => {
+        if (deterministicReject.has(i)) {
+          rejected.push({ index: i, reason: 'Empty question' });
+          return;
+        }
+        const verdict = byIndex.get(i);
+        // If the validator omitted an item, default to accept (don't drop good questions due to validator formatting).
+        if (verdict && verdict.relevant === false) {
+          rejected.push({ index: i, reason: verdict.reason || 'Off-topic or invalid' });
+        } else {
+          accepted.push(q);
+        }
+      });
+      if (rejected.length > 0) {
+        console.warn(`[AI] Topic relevance gate rejected ${rejected.length}/${list.length} question(s) for "${topicLabel}": ${rejected.map(r => '#' + (r.index + 1) + ' ' + r.reason).slice(0, 5).join(' | ')}`);
+      }
+      return { accepted, rejected };
+    } catch (err) {
+      // Do not silently accept unvalidated questions when the semantic validator
+      // fails repeatedly. Re-throw so generation can retry/fail clearly.
+      console.warn('[AI] Topic relevance validation failed:', err.message);
+      throw makeAiError(`Topic relevance validation failed: ${err.message}`, 'invalid_response');
+    }
+  }
+
   parseQuizResponse(content, subject, topics, difficulty, expectedCount, source = {}) {
     try {
       const topicList = (Array.isArray(topics) ? topics : String(topics || '').split(','))

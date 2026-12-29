@@ -103,10 +103,16 @@ const getPerformanceOverview = asyncHandler(async (req, res) => {
     (names || []).forEach((t) => uniqueTopics.add(t));
   });
 
-  // Learning streak (consecutive days with activity)
-  const activities = await LearningActivity.find({ userId })
-    .sort({ date: -1 })
-    .limit(50);
+  // Independent reads: run in parallel to reduce overview latency.
+  const [activities, recentAttempts, sourceTypePerformance] = await Promise.all([
+    LearningActivity.find({ userId }).sort({ date: -1 }).limit(50).select('date').lean(),
+    QuizAttempt.find({ userId })
+      .select('subjectId topicNames difficulty score totalQuestions percentage sourceType completedAt')
+      .sort({ completedAt: -1 })
+      .limit(5)
+      .lean(),
+    sourceTypePerformanceFor(userId),
+  ]);
 
   // Count distinct days with activity; multiple activities on the same
   // day must count once (the previous index-based logic broke early).
@@ -125,15 +131,6 @@ const getPerformanceOverview = asyncHandler(async (req, res) => {
     streak++;
     cursor.setDate(cursor.getDate() - 1);
   }
-
-  const recentAttempts = await QuizAttempt.find({ userId })
-    .select('subjectId topicNames difficulty score totalQuestions percentage sourceType completedAt')
-    .sort({ completedAt: -1 })
-    .limit(5)
-    .lean();
-
-  // Separate normal vs document quiz performance (requested).
-  const sourceTypePerformance = await sourceTypePerformanceFor(userId);
 
   res.json({
     success: true,
@@ -206,30 +203,33 @@ const getSubjectPerformance = asyncHandler(async (req, res) => {
     subjectMap[subjId].evaluatedMaximumMarks += denom;
   });
 
-  const result = await Promise.all(
-    Object.entries(subjectMap).map(async ([subjId, data]) => {
-      const subject = /^[0-9a-fA-F]{24}$/.test(subjId)
-        ? await Subject.findById(subjId).select('name color icon')
-        : null;
-      const averagePercentage =
-        data.evaluatedMaximumMarks > 0
-          ? Math.round((data.obtainedMarks / data.evaluatedMaximumMarks) * 100)
-          : data.totalQuestions > 0
-            ? Math.round((data.totalCorrect / data.totalQuestions) * 100)
-            : 0;
+  // Batch lookup subjects (avoids N+1 queries).
+  const subjectIds = Object.keys(subjectMap).filter((id) => /^[0-9a-fA-F]{24}$/.test(id));
+  const subjects = subjectIds.length
+    ? await Subject.find({ _id: { $in: subjectIds } }).select('name color icon').lean()
+    : [];
+  const subjectById = new Map(subjects.map((s) => [s._id.toString(), s]));
 
-      return {
-        subjectId: subjId,
-        subjectName: subject ? subject.name : data.subjectName || 'Unknown',
-        subjectColor: subject ? subject.color : '#6366f1',
-        subjectIcon: subject ? subject.icon : '📚',
-        totalAttempts: data.totalAttempts,
-        totalQuestions: data.totalQuestions,
-        totalCorrect: data.totalCorrect,
-        averagePercentage,
-      };
-    })
-  );
+  const result = Object.entries(subjectMap).map(([subjId, data]) => {
+    const subject = subjectById.get(subjId) || null;
+    const averagePercentage =
+      data.evaluatedMaximumMarks > 0
+        ? Math.round((data.obtainedMarks / data.evaluatedMaximumMarks) * 100)
+        : data.totalQuestions > 0
+          ? Math.round((data.totalCorrect / data.totalQuestions) * 100)
+          : 0;
+
+    return {
+      subjectId: subjId,
+      subjectName: subject ? subject.name : data.subjectName || 'Unknown',
+      subjectColor: subject ? subject.color : '#6366f1',
+      subjectIcon: subject ? subject.icon : '📚',
+      totalAttempts: data.totalAttempts,
+      totalQuestions: data.totalQuestions,
+      totalCorrect: data.totalCorrect,
+      averagePercentage,
+    };
+  });
 
   result.sort((a, b) => b.averagePercentage - a.averagePercentage);
 
@@ -399,12 +399,10 @@ const getQuizHistory = asyncHandler(async (req, res) => {
 
   const query = attemptQueryFor(req.user.id, req);
 
-  const attempts = await QuizAttempt.find(query)
-    .sort({ completedAt: -1 })
-    .skip(startIndex)
-    .limit(limit);
-
-  const total = await QuizAttempt.countDocuments(query);
+  const [attempts, total] = await Promise.all([
+    QuizAttempt.find(query).sort({ completedAt: -1 }).skip(startIndex).limit(limit).lean(),
+    QuizAttempt.countDocuments(query),
+  ]);
 
   res.json({
     success: true,
@@ -436,10 +434,24 @@ const getQuizHistory = asyncHandler(async (req, res) => {
 // @access  Private
 const getPerformanceTrends = asyncHandler(async (req, res) => {
   const userId = req.user.id;
-  const attempts = await QuizAttempt.find(attemptQueryFor(userId, req))
-    .select('completedAt percentage difficulty topicNames sourceType')
-    .sort({ completedAt: 1 })
-    .lean();
+  const { dateFilter } = parseFilters(req);
+  const activityQuery = { userId };
+  if (Object.keys(dateFilter).length > 0) {
+    activityQuery.date = dateFilter;
+  } else {
+    const start = new Date();
+    start.setDate(start.getDate() - 83);
+    start.setHours(0, 0, 0, 0);
+    activityQuery.date = { $gte: start };
+  }
+
+  const [attempts, activities] = await Promise.all([
+    QuizAttempt.find(attemptQueryFor(userId, req))
+      .select('completedAt percentage difficulty topicNames sourceType')
+      .sort({ completedAt: 1 })
+      .lean(),
+    LearningActivity.find(activityQuery).sort({ date: 1 }).select('date').lean(),
+  ]);
 
   const scoreTrend = attempts.map((a) => ({
     date: a.completedAt,
@@ -477,19 +489,7 @@ const getPerformanceTrends = asyncHandler(async (req, res) => {
     };
   }
 
-  // Weekly learning activity (defaults to the last 12 weeks when no
-  // explicit range is supplied).
-  const { dateFilter } = parseFilters(req);
-  const activityQuery = { userId };
-  if (Object.keys(dateFilter).length > 0) {
-    activityQuery.date = dateFilter;
-  } else {
-    const start = new Date();
-    start.setDate(start.getDate() - 83);
-    start.setHours(0, 0, 0, 0);
-    activityQuery.date = { $gte: start };
-  }
-  const activities = await LearningActivity.find(activityQuery).sort({ date: 1 });
+  // Weekly learning activity (activities already fetched in parallel above).
   const weekMap = {};
   activities.forEach((act) => {
     const d = new Date(act.date);

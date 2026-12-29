@@ -735,8 +735,8 @@
       "quizTypeColumn": "Type",
       "documentType": "Document",
       "normalType": "Normal",
-      "belowCutoffBody": "Belo Utof Ody",
-      "belowCutoffTitle": "Belo Utof Itle"
+      "belowCutoffBody": "Your score is below the cutoff. Review the explanations, revisit weak concepts, and try the recommended study plan before your next attempt.",
+      "belowCutoffTitle": "Below {{cutoff}}% — Keep Practising"
     },
     "profile": {
       "title": "प्रोफ़ाइल सेटिंग्स",
@@ -952,8 +952,8 @@
       "verificationCode": "सत्यापन कोड",
       "verificationLink": "इस प्रमाण-पत्र को सत्यापित करें",
       "startQuiz": "Start Quiz",
-      "earnedCount": "Earne Ount",
-      "recipientsCount": "Recipient Ount"
+      "earnedCount": "अर्जित प्रमाणपत्र: {{count}}",
+      "recipientsCount": "प्राप्तकर्ता: {{count}}"
     },
     "footer": {
       "tagline": "एआई-संचालित व्यक्तिगत शिक्षा, बुद्धिमान मूल्यांकन और उपलब्धि प्रमाण-पत्र।",
@@ -1322,11 +1322,11 @@
       "docHard": "Hard",
       "docMixed": "Mixed",
       "chatDeleteError": "Could not delete the conversation. Please try again.",
-      "docFileTooLarge": "Do Il O Arge",
-      "docFollowUpPlaceholder": "Do Ollo  Laceholder",
-      "docInvalidType": "Do Nvali Ype",
-      "localFallbackBadge": "Loca Allbac Adge",
-      "localFallbackNote": "Loca Allbac Ote",
+      "docFileTooLarge": "फ़ाइल बहुत बड़ी है। कृपया एक छोटा दस्तावेज़ अपलोड करें।",
+      "docFollowUpPlaceholder": "इस दस्तावेज़ के बारे में एक अनुवर्ती प्रश्न पूछें...",
+      "docInvalidType": "अमान्य फ़ाइल प्रकार। कृपया समर्थित दस्तावेज़ अपलोड करें।",
+      "localFallbackBadge": "स्थानीय विकल्प",
+      "localFallbackNote": "स्थानीय रूप से तैयार की गई सिफ़ारिशें दिखाई जा रही हैं।",
       "pinnedChatsLabel": "Pinned",
       "recentChatsLabel": "Recent chats",
       "searchChatsAria": "Search conversations",

@@ -65,49 +65,54 @@ async function loadAvoidQuestions({ userId, documentId = null, subjectId = null,
 
   const capped = Math.min(200, Math.max(1, Number(limit) || MAX_HISTORY_QUESTIONS));
 
-  // 1) Dedicated history (newest first).
-  try {
-    const historyQuery = documentId
-      ? { userId, documentId }
-      : subjectName
-        ? { userId, subjectName }
-        : { userId };
-    const rows = await QuestionHistory.find(historyQuery)
+  // Fetch history and legacy quiz questions in parallel (independent reads).
+  const historyQuery = documentId
+    ? { userId, documentId }
+    : subjectName
+      ? { userId, subjectName }
+      : { userId };
+  const quizQuery = documentId
+    ? { userId, documentId }
+    : subjectId
+      ? { userId, subjectId }
+      : { userId, subjectName };
+
+  const [historyRows, recentQuizzes] = await Promise.all([
+    QuestionHistory.find(historyQuery)
       .sort({ createdAt: -1 })
       .limit(capped)
       .select('questionText')
-      .lean();
-    for (const row of rows) {
-      push(row.questionText);
-      if (texts.length >= capped) break;
-    }
-  } catch (err) {
-    console.warn('Could not load question history:', err.message);
+      .lean()
+      .catch((err) => {
+        console.warn('Could not load question history:', err.message);
+        return [];
+      }),
+    Quiz.find(quizQuery)
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .select('questions.question')
+      .lean()
+      .catch((err) => {
+        console.warn('Could not load recent quiz questions:', err.message);
+        return [];
+      }),
+  ]);
+
+  // 1) Dedicated history (newest first).
+  for (const row of historyRows || []) {
+    push(row.questionText);
+    if (texts.length >= capped) break;
   }
 
   // 2) Legacy/recent Quiz records for the same scope (covers quizzes
   //    generated before QuestionHistory existed and any generation whose
   //    history write failed).
-  try {
-    const quizQuery = documentId
-      ? { userId, documentId }
-      : subjectId
-        ? { userId, subjectId }
-        : { userId, subjectName };
-    const recentQuizzes = await Quiz.find(quizQuery)
-      .sort({ createdAt: -1 })
-      .limit(10)
-      .select('questions.question')
-      .lean();
-    for (const recent of recentQuizzes) {
-      for (const item of recent.questions || []) {
-        push(item && item.question);
-        if (texts.length >= capped) break;
-      }
+  for (const recent of recentQuizzes || []) {
+    for (const item of recent.questions || []) {
+      push(item && item.question);
       if (texts.length >= capped) break;
     }
-  } catch (err) {
-    console.warn('Could not load recent quiz questions:', err.message);
+    if (texts.length >= capped) break;
   }
 
   return texts;

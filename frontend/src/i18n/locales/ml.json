@@ -729,8 +729,8 @@
       "quizTypeColumn": "Type",
       "documentType": "Document",
       "normalType": "Normal",
-      "belowCutoffBody": "Belo Utof Ody",
-      "belowCutoffTitle": "Belo Utof Itle"
+      "belowCutoffBody": "Your score is below the cutoff. Review the explanations, revisit weak concepts, and try the recommended study plan before your next attempt.",
+      "belowCutoffTitle": "Below {{cutoff}}% — Keep Practising"
     },
     "profile": {
       "title": "പ്രൊഫൈൽ ക്രമീകരണങ്ങൾ",
@@ -946,8 +946,8 @@
       "verificationCode": "പരിശോധനാ കോഡ്",
       "verificationLink": "ഈ സർട്ടിഫിക്കറ്റ് പരിശോധിക്കുക",
       "startQuiz": "Start Quiz",
-      "earnedCount": "Earne Ount",
-      "recipientsCount": "Recipient Ount"
+      "earnedCount": "നേടിയ സർട്ടിഫിക്കറ്റുകൾ: {{count}}",
+      "recipientsCount": "സ്വീകർത്താക്കൾ: {{count}}"
     },
     "footer": {
       "tagline": "AI-ശക്തിയുള്ള വ്യക്തിഗത പഠനം, ബുദ്ധിപരമായ വിലയിരുത്തലുകൾ, നേട്ട സർട്ടിഫിക്കറ്റുകൾ.",
@@ -1316,11 +1316,11 @@
       "docHard": "Hard",
       "docMixed": "Mixed",
       "chatDeleteError": "Could not delete the conversation. Please try again.",
-      "docFileTooLarge": "Do Il O Arge",
-      "docFollowUpPlaceholder": "Do Ollo  Laceholder",
-      "docInvalidType": "Do Nvali Ype",
-      "localFallbackBadge": "Loca Allbac Adge",
-      "localFallbackNote": "Loca Allbac Ote",
+      "docFileTooLarge": "ഫയൽ വളരെ വലുതാണ്. ദയവായി ചെറിയ രേഖ അപ്‌ലോഡ് ചെയ്യുക.",
+      "docFollowUpPlaceholder": "ഈ രേഖയെക്കുറിച്ച് ഒരു തുടർചോദ്യം ചോദിക്കുക...",
+      "docInvalidType": "അസാധുവായ ഫയൽ തരം. ദയവായി പിന്തുണയ്ക്കുന്ന രേഖ അപ്‌ലോഡ് ചെയ്യുക.",
+      "localFallbackBadge": "പ്രാദേശിക പകരം",
+      "localFallbackNote": "പ്രാദേശികമായി സൃഷ്ടിച്ച ശുപാർശകൾ കാണിക്കുന്നു.",
       "pinnedChatsLabel": "Pinned",
       "recentChatsLabel": "Recent chats",
       "searchChatsAria": "Search conversations",
