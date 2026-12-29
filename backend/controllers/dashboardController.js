@@ -99,25 +99,39 @@ const getDashboardOverview = asyncHandler(async (req, res) => {
 
   // Generated vs attempted/completed must stay distinct: a Quiz exists
   // as soon as generation succeeds; a QuizAttempt only on submission.
-  const [totalQuizzesGenerated, totalCertificatesEarned] = await Promise.all([
+  const [totalQuizzesGenerated, totalCertificatesEarned, totalTopicsAvailable] = await Promise.all([
     Quiz.countDocuments({ userId }),
     Certificate.countDocuments({ userId, status: 'active' }),
+    Topic.countDocuments({ isActive: { $ne: false } }),
+  ]);
+
+  // Independent reads in parallel (dashboard overview should not wait serially).
+  const [trackedProgress, activities, weakProgress, strongProgress, recentAttemptDocs, sourceAgg] = await Promise.all([
+    LearningProgress.find({ userId }).select('averagePercentage isStrong isWeak').lean(),
+    LearningActivity.find({ userId }).sort({ date: -1 }).limit(50).select('date').lean(),
+    LearningProgress.find({ userId, isWeak: true }).sort({ averagePercentage: 1 }).limit(5).lean(),
+    LearningProgress.find({ userId, isStrong: true }).sort({ averagePercentage: -1 }).limit(5).lean(),
+    QuizAttempt.find({ userId })
+      .select('subjectId topicNames normalizedTopics passed difficulty score totalQuestions percentage evaluationStatus sourceType completedAt')
+      .sort({ completedAt: -1 })
+      .limit(5)
+      .lean(),
+    QuizAttempt.aggregate([
+      { $match: { userId: new mongoose.Types.ObjectId(userId) } },
+      { $group: { _id: '$sourceType', attempts: { $sum: 1 }, avg: { $avg: '$percentage' } } },
+    ]),
   ]);
 
   // Overall progress is derived from real per-topic records: the share
   // of tracked topics whose average score is at mastery level (>= 60%).
-  // (Previously this was an invented `attempts * 10` figure.)
-  const trackedProgress = await LearningProgress.find({ userId }).select('averagePercentage');
   const masteredTopics = trackedProgress.filter((p) => (p.averagePercentage || 0) >= 60).length;
+  const topicsCompleted = trackedProgress.filter((p) => (p.averagePercentage || 0) >= 80).length;
   const overallProgress =
     trackedProgress.length > 0
       ? Math.round((masteredTopics / trackedProgress.length) * 10000) / 100
       : 0;
 
-  // Real learning streak: consecutive days (ending today) with recorded
-  // activity — same definition as /api/performance/overview. (Previously
-  // hardcoded to 0.)
-  const activities = await LearningActivity.find({ userId }).sort({ date: -1 }).limit(50);
+  // Real learning streak: consecutive days (ending today) with recorded activity.
   const activityDays = new Set(
     activities.map((a) => {
       const d = new Date(a.date);
@@ -133,24 +147,6 @@ const getDashboardOverview = asyncHandler(async (req, res) => {
     streakCursor.setDate(streakCursor.getDate() - 1);
   }
 
-  // Weak topics
-  const weakProgress = await LearningProgress.find({
-    userId,
-    isWeak: true,
-  }).sort({ averagePercentage: 1 }).limit(5);
-
-  // Strong topics
-  const strongProgress = await LearningProgress.find({
-    userId,
-    isStrong: true,
-  }).sort({ averagePercentage: -1 }).limit(5);
-
-  // Recent attempts (lightweight query — only the displayed fields)
-  const recentAttemptDocs = await QuizAttempt.find({ userId })
-    .select('subjectId topicNames normalizedTopics passed difficulty score totalQuestions percentage evaluationStatus sourceType completedAt')
-    .sort({ completedAt: -1 })
-    .limit(5)
-    .lean();
   const recentAttempts = recentAttemptDocs.map((a) => ({
     _id: a._id,
     subjects: a.subjectId,
@@ -166,16 +162,12 @@ const getDashboardOverview = asyncHandler(async (req, res) => {
   }));
 
   // Separate normal vs document quiz performance.
-  const sourceAgg = await QuizAttempt.aggregate([
-    { $match: { userId: new mongoose.Types.ObjectId(userId) } },
-    { $group: { _id: '$sourceType', attempts: { $sum: 1 }, avg: { $avg: '$percentage' } } },
-  ]);
   const normalRows = sourceAgg.filter((r) => r._id !== 'document');
   const docRow = sourceAgg.find((r) => r._id === 'document');
-  const normalAttempts = normalRows.reduce((s,r)=>s+(r.attempts||0),0);
-  const normalWeighted = normalRows.reduce((s,r)=>s+((r.avg||0)*(r.attempts||0)),0);
+  const normalAttempts = normalRows.reduce((s, r) => s + (r.attempts || 0), 0);
+  const normalWeighted = normalRows.reduce((s, r) => s + ((r.avg || 0) * (r.attempts || 0)), 0);
   const sourceTypePerformance = {
-    normal: { attempts: normalAttempts, averagePercentage: normalAttempts ? Math.round((normalWeighted/normalAttempts)*100)/100 : 0 },
+    normal: { attempts: normalAttempts, averagePercentage: normalAttempts ? Math.round((normalWeighted / normalAttempts) * 100) / 100 : 0 },
     document: { attempts: docRow?.attempts || 0, averagePercentage: docRow ? Math.round((docRow.avg || 0) * 100) / 100 : 0 },
   };
 
@@ -196,6 +188,8 @@ const getDashboardOverview = asyncHandler(async (req, res) => {
       lowestPercentage,
       totalQuestionsAttempted,
       totalTopicsCovered: uniqueTopics.size,
+      totalTopicsAvailable,
+      topicsCompleted,
       averagePercentage,
       overallProgress,
       masteredTopics,
@@ -257,24 +251,25 @@ const getDashboardProgress = asyncHandler(async (req, res) => {
       return map;
     }, {});
 
-  const subjectProgress = await Promise.all(
-    Object.values(subjectMap).map(async (entry) => {
-      const subject = /^[0-9a-fA-F]{24}$/.test(entry.subjectId)
-        ? await Subject.findById(entry.subjectId).select('name color icon')
-        : null;
-      const avg = Math.round(
-        entry.percentages.reduce((s, p) => s + p, 0) / entry.percentages.length
-      );
-      return {
-        subjectId: entry.subjectId,
-        subjectName: subject ? subject.name : entry.customName || 'Unknown',
-        color: subject ? subject.color : '#6366f1',
-        icon: subject ? subject.icon : '📚',
-        averagePercentage: avg,
-        attempts: entry.attempts,
-      };
-    })
-  );
+  const subjectIds = Object.keys(subjectMap).filter((id) => /^[0-9a-fA-F]{24}$/.test(id));
+  const subjectDocs = subjectIds.length
+    ? await Subject.find({ _id: { $in: subjectIds } }).select('name color icon').lean()
+    : [];
+  const subjectById = new Map(subjectDocs.map((doc) => [doc._id.toString(), doc]));
+  const subjectProgress = Object.values(subjectMap).map((entry) => {
+    const subject = subjectById.get(entry.subjectId) || null;
+    const avg = Math.round(
+      entry.percentages.reduce((sum, p) => sum + p, 0) / entry.percentages.length
+    );
+    return {
+      subjectId: entry.subjectId,
+      subjectName: subject ? subject.name : entry.customName || 'Unknown',
+      color: subject ? subject.color : '#6366f1',
+      icon: subject ? subject.icon : '📚',
+      averagePercentage: avg,
+      attempts: entry.attempts,
+    };
+  });
 
   // Topic-wise progress
   const topicProgress = await LearningProgress.find({ userId }).sort({ averagePercentage: -1 });
