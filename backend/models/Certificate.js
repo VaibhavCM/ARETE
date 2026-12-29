@@ -84,13 +84,19 @@ const certificateSchema = new mongoose.Schema(
       ref: 'Quiz',
       default: null,
     },
+    quizTitleSnapshot: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 200,
+    },
     assessmentId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'QuizAttempt',
       required: true,
     },
     // Exact evaluated percentage of the qualifying attempt (2dp).
-    // Eligibility itself is decided on the exact marks ratio (> 80) in
+    // Eligibility itself is decided on the exact marks ratio (>= 80) in
     // the certificate service, never on this rounded display value.
     score: {
       type: Number,

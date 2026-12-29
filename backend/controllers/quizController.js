@@ -1,4 +1,5 @@
 const asyncHandler = require('express-async-handler');
+const crypto = require('crypto');
 const localQuizFallback = require('../services/localQuizFallback');
 const Quiz = require('../models/Quiz');
 const QuizAttempt = require('../models/QuizAttempt');
@@ -17,11 +18,33 @@ const { RECOMMENDATION_CUTOFF_PERCENT } = require('../config/performanceConfig')
 const LearningAnalysis = require('../models/LearningAnalysis');
 const { validationResult } = require('express-validator');
 const { QUIZ_LANGUAGES, normalizeDifficulty, resolveContentLanguage } = require('../utils/validation');
+const { cache: quizGenerationCache, buildQuizCacheKey } = require('../services/quizGenerationCache');
+const generationMetrics = require('../services/generationMetrics');
 
-// Identical generation requests already in flight per user (double-click,
-// browser retry). Guarded in-memory: generation is the expensive/provider-
-// billed step, and duplicates are rejected before any AI call is made.
-const inFlightGenerations = new Set();
+// Identical generation requests in flight per user (double-click, browser
+// retry). Map key -> { promise, startedAt }. Callers JOIN the existing
+// promise instead of receiving 409, so duplicate clicks do not trigger
+// extra AI calls. Entries auto-expire as a safety net.
+const inFlightGenerations = new Map();
+const IN_FLIGHT_TTL_MS = 5 * 60 * 1000;
+
+function cleanupInFlightGenerations() {
+  const now = Date.now();
+  for (const [key, entry] of inFlightGenerations.entries()) {
+    if (!entry || (now - (entry.startedAt || 0)) > IN_FLIGHT_TTL_MS) {
+      inFlightGenerations.delete(key);
+    }
+  }
+}
+
+function cloneQuizTemplate(template) {
+  return JSON.parse(JSON.stringify(template));
+}
+
+function fingerprintText(text) {
+  if (!text) return '';
+  return crypto.createHash('sha1').update(String(text)).digest('hex').slice(0, 20);
+}
 
 // @desc    Generate quiz
 // @route   POST /api/quizzes/generate
@@ -228,6 +251,7 @@ const generateQuiz = asyncHandler(async (req, res) => {
   });
 
   // Duplicate-generation guard (see inFlightGenerations above).
+  cleanupInFlightGenerations();
   const generationKey = [
     req.user.id,
     subjectName,
@@ -238,77 +262,126 @@ const generateQuiz = asyncHandler(async (req, res) => {
     numberOfQuestions,
     questionTypePreference || 'mixed',
     sourceType || 'ai',
+    documentId || '',
   ].join('::');
-  if (inFlightGenerations.has(generationKey)) {
-    const err = new Error('A quiz with these settings is already being generated. Please wait for it to finish.');
-    err.statusCode = 409;
-    throw err;
-  }
-  inFlightGenerations.add(generationKey);
   const genStartedAt = Date.now();
   const requestId = `qg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
-  // Generate quiz using AI with automatic failover (primary -> secondary
-  // provider). If every configured provider fails — or none is configured —
-  // the LOCAL fallback generates a valid, clearly-labelled quiz instead of
-  // failing the request. Local quizzes are never presented as AI-generated.
-  let quizResult;
-  let usingDemo = false;
-  try {
-    quizResult = await aiService.generateQuiz({
-      subject: subjectName,
-      topics: topicNames.length > 0 ? topicNames : [subjectName],
-      difficulty,
-      numberOfQuestions,
-      sourceContent,
-      additionalInstructions: combinedAdditionalInstructions,
-      topicDescription: topicDescriptionText,
-      avoidQuestions,
-      language,
-      questionTypePreference: ['mixed', 'mcq-only', 'true-false', 'written-only', 'numerical', 'programming'].includes(questionTypePreference)
-        ? questionTypePreference
-        : 'mixed',
-    });
-  } catch (aiError) {
-    inFlightGenerations.delete(generationKey);
-    // A learner-refused unsuitable topic is a 400, never papered over with
-    // local questions (they would not be about the topic at all).
-    if (aiError.aiCategory === 'unsuitable_topic') {
-      throw toClientError(aiError, true);
+  const cacheKey = buildQuizCacheKey({
+    subjectName,
+    topicNames,
+    difficulty,
+    numberOfQuestions,
+    questionTypePreference,
+    language,
+    sourceType,
+    documentId: sourceType === 'document' ? documentId : null,
+    sourceFingerprint: sourceType === 'document' ? fingerprintText(sourceContent) : '',
+  });
+
+  const runGeneration = async () => {
+    // Cache lookup (reusable template only; per-user Quiz is created below).
+    const cachedTemplate = quizGenerationCache.get(cacheKey);
+    if (cachedTemplate) {
+      const cachedQuestions = Array.isArray(cachedTemplate.questions) ? cachedTemplate.questions : [];
+      const avoidSet = new Set((avoidQuestions || []).map((q) => String(typeof q === 'string' ? q : (q && q.question) || '').trim().toLowerCase()).filter(Boolean));
+      const overlap = cachedQuestions.filter((q) => avoidSet.has(String(q?.question || '').trim().toLowerCase())).length;
+      // Reuse only when content is still fresh for this learner.
+      if (cachedQuestions.length > 0 && overlap < Math.max(1, Math.ceil(cachedQuestions.length * 0.6))) {
+        return { quizResult: cloneQuizTemplate(cachedTemplate), usingDemo: cachedTemplate?.aiMetadata?.provider === localQuizFallback.PROVIDER, cacheHit: true };
+      }
+      // Stale for this learner (too much overlap) - fall through to regenerate.
     }
-    // Document-grounded quizzes must come from the learner's document. A
-    // generic local bank would not be about that PDF, so fail with a clear
-    // retryable error instead of silently substituting unrelated questions.
-    if (sourceType === 'document') {
+
+    // Generate quiz using AI with automatic failover (primary -> secondary
+    // provider). If every configured provider fails ? or none is configured ?
+    // the LOCAL fallback generates a valid, clearly-labelled quiz instead of
+    // failing the request. Local quizzes are never presented as AI-generated.
+    let quizResult;
+    let usingDemo = false;
+    try {
+      quizResult = await aiService.generateQuiz({
+        subject: subjectName,
+        topics: topicNames.length > 0 ? topicNames : [subjectName],
+        difficulty,
+        numberOfQuestions,
+        sourceContent,
+        additionalInstructions: combinedAdditionalInstructions,
+        topicDescription: topicDescriptionText,
+        avoidQuestions,
+        language,
+        questionTypePreference: ['mixed', 'mcq-only', 'true-false', 'written-only', 'numerical', 'programming'].includes(questionTypePreference)
+          ? questionTypePreference
+          : 'mixed',
+      });
+    } catch (aiError) {
+      // A learner-refused unsuitable topic is a 400, never papered over with
+      // local questions (they would not be about the topic at all).
+      if (aiError.aiCategory === 'unsuitable_topic') {
+        throw toClientError(aiError, true);
+      }
+      // Document-grounded quizzes must come from the learner's document. A
+      // generic local bank would not be about that PDF, so fail with a clear
+      // retryable error instead of silently substituting unrelated questions.
+      if (sourceType === 'document') {
+        console.warn(
+          `[AI] requestId=${requestId} document-grounded quiz generation unavailable (${aiError.aiCategory || 'unknown'}); failing without generic fallback`
+        );
+        throw toClientError(aiError, aiService.isConfigured());
+      }
+      // All providers failed (or none configured): return a clear, controlled error.
+      // Do not silently substitute generic/local questions as AI-generated content.
       console.warn(
-        `[AI] requestId=${requestId} document-grounded quiz generation unavailable (${aiError.aiCategory || 'unknown'}); failing without generic fallback`
+        `[AI] requestId=${requestId} all providers unavailable for quiz generation (${aiError.aiCategory || 'unknown'}); no AI quiz generated`
       );
       throw toClientError(aiError, aiService.isConfigured());
     }
-    // Every provider failed (or none configured): local fallback clearly
-    // labelled as non-AI and aware of recent questions so repeats are avoided.
-    console.warn(
-      `[AI] requestId=${requestId} all providers unavailable for quiz generation (${aiError.aiCategory || 'unknown'}); using LOCAL_FALLBACK`
-    );
-    const local = localQuizFallback.generate({
-      subject: subjectName,
-      topics: topicNames.length > 0 ? topicNames : [subjectName],
-      difficulty,
-      numberOfQuestions,
-      language,
-      avoidQuestions,
-    });
-    if (!local.questions.length) {
-      if (!aiService.isConfigured()) throw toClientError(aiError, false);
-      throw toClientError(aiError, true);
+    if (quizResult.aiMetadata?.provider === localQuizFallback.PROVIDER) usingDemo = true;
+
+    // Cache only reusable, validated templates (no user-specific state).
+    // Document quizzes are keyed by document fingerprint + user context in key.
+    const cacheTtlMs = sourceType === 'document'
+      ? (parseInt(process.env.QUIZ_DOCUMENT_CACHE_TTL_SECONDS, 10) || 10 * 60) * 1000
+      : (parseInt(process.env.QUIZ_CACHE_TTL_SECONDS, 10) || 15 * 60) * 1000;
+    quizGenerationCache.set(cacheKey, {
+      questions: quizResult.questions,
+      aiMetadata: quizResult.aiMetadata || {},
+    }, cacheTtlMs);
+
+    return { quizResult, usingDemo, cacheHit: false };
+  };
+
+  let generationPayload;
+  let joined = false;
+  generationMetrics.recordGenerationStart();
+  const existing = inFlightGenerations.get(generationKey);
+  if (existing && (Date.now() - (existing.startedAt || 0)) <= IN_FLIGHT_TTL_MS) {
+    joined = true;
+    try {
+      generationPayload = await existing.promise;
+    } catch (err) {
+      inFlightGenerations.delete(generationKey);
+      generationMetrics.recordGenerationFailure({ latencyMs: Date.now() - genStartedAt, joined });
+      throw err;
     }
-    quizResult = local;
-    usingDemo = true;
+  } else {
+    const promise = runGeneration()
+      .finally(() => {
+        // Release after settlement so a later distinct request can regenerate.
+        const current = inFlightGenerations.get(generationKey);
+        if (current && current.promise === promise) inFlightGenerations.delete(generationKey);
+      });
+    inFlightGenerations.set(generationKey, { promise, startedAt: Date.now() });
+    try {
+      generationPayload = await promise;
+    } catch (err) {
+      generationMetrics.recordGenerationFailure({ latencyMs: Date.now() - genStartedAt, joined: false });
+      throw err;
+    }
   }
-  if (quizResult.aiMetadata?.provider === localQuizFallback.PROVIDER) usingDemo = true;
-  // Generation finished: release the duplicate guard before saving, so a
-  // later identical request is a legitimate new generation.
-  inFlightGenerations.delete(generationKey);
+
+  const { quizResult, usingDemo, cacheHit } = generationPayload;
+  const generationTimeMs = Date.now() - genStartedAt;
 
   // Create quiz in database
   const quiz = await Quiz.create({
@@ -333,6 +406,8 @@ const generateQuiz = asyncHandler(async (req, res) => {
     aiMetadata: {
       provider: quizResult.aiMetadata.provider,
       model: quizResult.aiMetadata.model,
+      generationTimeMs,
+      cacheHit,
     },
   });
 
@@ -351,10 +426,17 @@ const generateQuiz = asyncHandler(async (req, res) => {
     subjectId: subjectId || null,
     topicIds,
     quizId: quiz._id,
-    metadata: { difficulty, numberOfQuestions, sourceType, subjectName },
+    metadata: { difficulty, numberOfQuestions, sourceType, subjectName, cacheHit, generationTimeMs },
   }).catch((e) => console.warn('LearningActivity log failed:', e.message));
 
-  console.info(`[perf] quiz.generate requestId=${requestId} user=${req.user.id} subject=${subjectName} topics="${topicNames.join(', ')}" q=${quiz.questions.length} source=${sourceType} ms=${Date.now() - genStartedAt}`);
+  generationMetrics.recordGenerationSuccess({
+    latencyMs: generationTimeMs,
+    cacheHit,
+    provider: quizResult.aiMetadata?.provider || '',
+    joined,
+  });
+
+  console.info(`[perf] quiz.generate requestId=${requestId} user=${req.user.id} subject=${subjectName} topics="${topicNames.join(', ')}" q=${quiz.questions.length} source=${sourceType} cacheHit=${cacheHit} joined=${joined} provider=${quizResult.aiMetadata?.provider || ''} ms=${generationTimeMs}`);
 
   res.status(201).json({
     success: true,
@@ -364,6 +446,10 @@ const generateQuiz = asyncHandler(async (req, res) => {
       // Explicit source so the UI can label local quizzes honestly.
       generationSource: quizResult.aiMetadata?.provider || '',
       generationNote: quizResult.aiMetadata?.note || '',
+      generationTimeMs,
+      cacheHit,
+      providerUsed: quizResult.aiMetadata?.provider || '',
+      joinedExistingRequest: joined,
       subject: { _id: subjectId || null, name: subjectName },
       subjectName,
       topics: topicNames,
@@ -1163,7 +1249,7 @@ async function resolvePendingAnswers(attemptId) {
   });
 
   // Certificate re-check AFTER finalization: issuance is skipped while
-  // provisional, so a topic scored more than 80% earns its
+  // provisional, so a topic scored >= 80% earns its
   // certificate here (idempotent per learner+topic+difficulty inside
   // the service; enforced by a unique compound index).
   if (summary.pendingCount === 0) {

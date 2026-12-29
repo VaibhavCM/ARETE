@@ -4,8 +4,8 @@
 // (default 60 when not configured). CERTIFICATE_PASS_PERCENT controls
 // certificate eligibility independently (default 80 when unset, matching
 // the admin-configurable CertificateSetting defaults). Eligibility is based
-// on exact marks ratio: strictly greater than the configured percent
-// qualifies (exactly equal does not).
+// on exact marks ratio: a score greater than or equal to the configured
+// percent qualifies (exactly equal qualifies).
 
 const numFromEnv = (name, fallback) => {
   const raw = process.env[name];
@@ -21,7 +21,7 @@ const CONFIG = {
   // Personalized-learning / recommendation cutoff (below this needs remediation).
   RECOMMENDATION_CUTOFF_PERCENT: recommendationCutoff,
 
-  // Certificate threshold percent (exact marks ratio, strictly > qualifies).
+  // Certificate threshold percent (exact marks ratio, >= qualifies).
   CERTIFICATE_PASS_PERCENT: certificatePassPercent,
 
   // Topic classification thresholds (per-topic accuracy percent):

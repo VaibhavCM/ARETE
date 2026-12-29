@@ -597,7 +597,7 @@ const Result = () => {
         </div>
       )}
 
-      {/* Certificate earned (more than 80% for a topic+difficulty) */}
+      {/* Certificate earned (>= 80% for a topic+difficulty) */}
       {certificates.length > 0 ? (
         <div className="space-y-4">
           {certificates.map((cert) => (
@@ -619,13 +619,20 @@ const Result = () => {
                       ? t('quiz.certificateAlreadyEarned')
                       : t('quiz.certificateCongrats')}
                   </h3>
+                  {!cert.alreadyEarned && (
+                    <p className="mt-1 text-sm font-medium text-green-700">{t('quiz.certificateGeneratedSuccess')}</p>
+                  )}
                   <p className="mt-1 text-sm leading-relaxed text-gray-600">
                     {cert.topicName
-                      ? <><strong>{cert.topicName}</strong> · {DIFFICULTY_LABELS[cert.difficulty || cert.level] || cert.difficulty || cert.level} {t('quiz.levelWord')} · </>
+                      ? <><strong>{cert.topicName}</strong> ? {DIFFICULTY_LABELS[cert.difficulty || cert.level] || cert.difficulty || cert.level} {t('quiz.levelWord')} ? </>
                       : null}
                     {t('certificates.score')} <strong>{cert.score}%</strong>. {t('certificates.certificateId')}:{' '}
                     <span className="font-mono font-semibold text-gray-900">{cert.certificateId}</span>
                   </p>
+                  <div className="mt-2 grid gap-1 text-sm text-gray-700 sm:grid-cols-2">
+                    <p><span className="font-medium text-gray-900">{t('certificates.status', { defaultValue: 'Certificate status' })}:</span> {t('certificates.issuedStatus', { defaultValue: 'Issued' })}</p>
+                    <p><span className="font-medium text-gray-900">{t('certificates.emailDeliveryStatus', { defaultValue: 'Registered email delivery status' })}:</span> {String(certEmailStatus(cert)).replace('_', ' ')}</p>
+                  </div>
                   {certEmailStatus(cert) === 'sent' ? (
                     <p className="mt-1.5 flex items-center gap-1.5 text-sm font-medium text-green-700">
                       <CheckCircle size={15} />
@@ -701,7 +708,7 @@ const Result = () => {
             </div>
           )}
         </div>
-      ) : !isProvisional && (attempt.percentage <= certificateCutoff || attempt.passed === false) ? (
+      ) : !isProvisional && (attempt.percentage < certificateCutoff || attempt.passed === false) ? (
         <div
           className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900"
           role="status"

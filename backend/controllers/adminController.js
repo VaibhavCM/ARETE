@@ -1,4 +1,8 @@
 const asyncHandler = require('express-async-handler');
+const quizGenerationCache = require('../services/quizGenerationCache');
+const generationMetrics = require('../services/generationMetrics');
+const providerManager = require('../services/providerManager');
+const aiService = require('../services/aiService');
 const User = require('../models/User');
 const Subject = require('../models/Subject');
 const Topic = require('../models/Topic');
@@ -181,8 +185,30 @@ const deleteAdminQuiz = asyncHandler(async (req, res) => {
   });
 });
 
+// @desc    AI quiz generation performance/health metrics
+// @route   GET /api/admin/ai-performance
+// @access  Admin
+const getAIPerformance = asyncHandler(async (req, res) => {
+  res.json({
+    success: true,
+    data: {
+      ...generationMetrics.snapshot(quizGenerationCache.cache.snapshot()),
+      aiConfig: {
+        configured: aiService.isConfigured(),
+        provider: process.env.AI_PRIMARY_PROVIDER || process.env.AI_PROVIDER || 'openai',
+        model: process.env.AI_MODEL || '',
+        baseUrlConfigured: Boolean(process.env.AI_BASE_URL),
+        timeoutMs: aiService.timeout,
+        maxRetries: aiService.maxRetries,
+      },
+      providerStatus: providerManager.getStatus(),
+    },
+  });
+});
+
 module.exports = {
   getAdminStats,
+  getAIPerformance,
   getAllUsers,
   getAdminSubjects,
   getAdminTopics,

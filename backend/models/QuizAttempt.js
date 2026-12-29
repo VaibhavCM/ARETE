@@ -127,7 +127,7 @@ const quizAttemptSchema = new mongoose.Schema(
       default: [],
     },
     // Pass/fail against the certificate threshold: true only for a
-    // finalized attempt scoring more than 80% (recomputed when pending
+    // finalized attempt scoring >= 80% (recomputed when pending
     // written answers finish evaluating).
     passed: {
       type: Boolean,
