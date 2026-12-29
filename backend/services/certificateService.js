@@ -21,8 +21,8 @@ const CERTIFICATES_DIR =
 // own uploaded signature photo). Rendered on every certificate; never
 // editable by learners — it is a server-side asset.
 const FOUNDER_SIGNATURE_PATH = path.join(__dirname, '../assets/founder-signature.png');
-const FOUNDER_NAME = 'Team of ARETE';
-const FOUNDER_DESIGNATION = '';
+const FOUNDER_NAME = 'Vaibhav C M';
+const FOUNDER_DESIGNATION = 'Founder of ARETE';
 
 // Decorative certificate background artwork (ivory paper, triple frame,
 // guilloche corners, emblem watermark). Drawn full-page; if the asset is
@@ -270,6 +270,56 @@ async function renderCertificatePdf({ certificate, user, subjectName, issuerName
       diamond(24, 24); diamond(pageWidth - 24, 24);
       diamond(24, pageHeight - 24); diamond(pageWidth - 24, pageHeight - 24);
     }
+
+    // Small knowledge-book illustration (top-right corner, subtle and professional)
+    (() => {
+      const bx = pageWidth - 118;
+      const by = 54;
+      const w = 52;
+      const h = 32;
+      const mid = bx + w / 2;
+      doc.save();
+      // soft halo
+      try { doc.fillOpacity(0.06); } catch (e) { /* older pdfkit */ }
+      doc.fillColor(gold).circle(mid, by + h / 2 + 2, 28).fill();
+      try { doc.fillOpacity(1); } catch (e) { /* older pdfkit */ }
+
+      // left page
+      doc.fillColor('#fbf6ea').strokeColor(gold).lineWidth(0.9);
+      doc.moveTo(mid, by + 5)
+        .quadraticCurveTo(mid - w * 0.25, by, bx, by + 4)
+        .lineTo(bx, by + h)
+        .quadraticCurveTo(mid - w * 0.25, by + h - 4, mid, by + h - 2)
+        .closePath().fillAndStroke();
+      // right page
+      doc.moveTo(mid, by + 5)
+        .quadraticCurveTo(mid + w * 0.25, by, bx + w, by + 4)
+        .lineTo(bx + w, by + h)
+        .quadraticCurveTo(mid + w * 0.25, by + h - 4, mid, by + h - 2)
+        .closePath().fillAndStroke();
+      // spine
+      doc.strokeColor(goldDark).lineWidth(1.1)
+        .moveTo(mid, by + 3).lineTo(mid, by + h).stroke();
+
+      // page lines
+      doc.strokeColor('#d8cba8').lineWidth(0.5);
+      [0.3, 0.48, 0.66, 0.84].forEach((t) => {
+        const yy = by + 9 + t * (h - 15);
+        doc.moveTo(mid - 17, yy).lineTo(mid - 5, yy + 1).stroke();
+        doc.moveTo(mid + 5, yy + 1).lineTo(mid + 17, yy).stroke();
+      });
+
+      // small sparkle accent (knowledge)
+      const sx = bx + w - 2;
+      const sy = by - 1;
+      doc.fillColor(gold);
+      doc.moveTo(sx, sy - 4.5).lineTo(sx + 1.1, sy - 1.1).lineTo(sx + 4.5, sy)
+        .lineTo(sx + 1.1, sy + 1.1).lineTo(sx, sy + 4.5)
+        .lineTo(sx - 1.1, sy + 1.1).lineTo(sx - 4.5, sy)
+        .lineTo(sx - 1.1, sy - 1.1).closePath().fill();
+      doc.fillColor(goldDark).circle(sx - 9, sy + 5, 1.1).fill();
+      doc.restore();
+    })();
 
     let y = 66;
 
